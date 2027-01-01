@@ -13,6 +13,10 @@ CONFIG_ESP_TASK_WDT_PANIC=y
 CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
 CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF=y
 
+# Main task: generates the TLS key and certificate at first boot (mbedTLS needs more than the
+# 3.5 KB default; found on the device as a stack overflow)
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+
 # Hardening available without keys or eFuses (see docs/07-security.md)
 CONFIG_COMPILER_STACK_CHECK_MODE_STRONG=y
 CONFIG_COMPILER_OPTIMIZATION_SIZE=y
@@ -23,6 +27,10 @@ CONFIG_COMPILER_OPTIMIZATION_SIZE=y
 # Web server (HTTPS + WebSocket), see docs/06-web-api-and-ui.md
 CONFIG_ESP_HTTPS_SERVER_ENABLE=y
 CONFIG_HTTPD_WS_SUPPORT=y
+# ESP-IDF 5.5 does not call the handler on the WebSocket handshake; these callbacks authenticate
+# the upgrade (pre) and register the client (post). Found on the device.
+CONFIG_HTTPD_WS_PRE_HANDSHAKE_CB_SUPPORT=y
+CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT=y
 CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
 CONFIG_HTTPD_MAX_URI_LEN=256
 # TLS memory: allocate record buffers only while needed (no PSRAM on the ATOM Lite)

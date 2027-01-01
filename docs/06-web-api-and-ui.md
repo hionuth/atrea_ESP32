@@ -7,7 +7,7 @@
 | HTTPS on 443 with a device-generated ECDSA P-256 certificate, HTTP→HTTPS redirect, `atrea.local` via mDNS | **Done** (M2) |
 | Sign-in, sessions, lockout, CSRF header, security headers | **Done** (M2) |
 | `/api/auth/login`, `/api/auth/logout`, `/api/me`, `/api/units`, `/api/units/{id}`, `/api/health` | **Done** (M2) |
-| WebSocket `/api/ws` | **Done, simplified:** authenticated by the session cookie. The server pushes a full `snapshot` when any unit changes (at most once a second) and every 15 s; deltas may come later |
+| WebSocket `/api/ws` | **Done, simplified:** the upgrade is refused without a valid session cookie (pre-handshake check). The server pushes a full `snapshot` right after connecting, when any unit changes (at most once a second) and every 15 s; deltas may come later |
 | The PWA | Next pull request. The device serves a placeholder page until then |
 | Setup access point, users API, OTA, control endpoints | Later milestones |
 

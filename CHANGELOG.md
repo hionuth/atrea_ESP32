@@ -28,5 +28,10 @@ All notable changes are recorded here. The format follows
 
 ### Fixed
 
+- Found on the device: main-task stack overflow during certificate generation; PBKDF2 cost
+  tuned (20,000 iterations took 3.1 s, now 4,000); factory reset now also wipes accounts and the
+  TLS key; WebSocket authentication and registration moved to ESP-IDF 5.5's handshake callbacks;
+  full certificate fingerprint in the log.
+
 - A unit's failure reason is now reported even before its first successful poll.
 - Modbus transport timeouts use the monotonic clock directly (immune to SNTP time changes).

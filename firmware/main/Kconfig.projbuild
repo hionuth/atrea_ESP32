@@ -65,6 +65,10 @@ menu "Atrea controller (development defaults)"
     config ATREA_PBKDF2_ITERATIONS
         int "PBKDF2-SHA256 iterations for new password hashes"
         range 1000 200000
-        default 20000
+        default 4000
+        help
+            Measured on the ATOM Lite (ESP32 rev v1.1): 20000 iterations take 3.1 s, so 4000 take
+            about 0.6 s per sign-in. Sign-ins run in the web server task, so this also bounds how
+            long a wrong password blocks it.
 
 endmenu

@@ -109,7 +109,7 @@ void computeFingerprint(TlsIdentity& id) {
     mbedtls_sha256(crt.raw.p, crt.raw.len, digest.data(), 0);
     constexpr char kHex[] = "0123456789ABCDEF";  // NOLINT(cppcoreguidelines-avoid-c-arrays)
     std::size_t pos = 0;
-    for (std::size_t i = 0; i < digest.size() && pos + 3 < id.fingerprint.size(); ++i) {
+    for (std::size_t i = 0; i < digest.size() && pos + 3 <= id.fingerprint.size(); ++i) {
       id.fingerprint[pos++] = kHex[digest[i] >> 4U];    // NOLINT
       id.fingerprint[pos++] = kHex[digest[i] & 0x0FU];  // NOLINT
       if (i + 1 < digest.size()) {

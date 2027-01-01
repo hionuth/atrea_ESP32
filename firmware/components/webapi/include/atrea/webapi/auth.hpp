@@ -69,7 +69,7 @@ class UserStore {
   [[nodiscard]] uint32_t iterationsHint() const {
     return count_ > 0 ? users_.front().password.iterations : kDefaultIterations;
   }
-  static constexpr uint32_t kDefaultIterations = 20000;
+  static constexpr uint32_t kDefaultIterations = 4000;
 
   /// Binary form for NVS (versioned). Returns bytes written, or 0 if `capacity` is too small.
   std::size_t serialize(uint8_t* out, std::size_t capacity) const;

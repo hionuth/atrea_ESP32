@@ -128,17 +128,26 @@ esp_err_t saveConfig(const DeviceConfig& c) {
 }
 
 esp_err_t eraseConfig() {
-  nvs_handle_t h = 0;
-  esp_err_t err = nvs_open(kNamespace, NVS_READWRITE, &h);
-  if (err != ESP_OK) {
-    return err;
+  // Factory reset wipes the configuration, the accounts and the TLS identity (found on the
+  // device: only the configuration was erased, so a forgotten password couldn't be recovered).
+  for (const char* ns : {kNamespace, "auth", "tls"}) {
+    nvs_handle_t h = 0;
+    esp_err_t err = nvs_open(ns, NVS_READWRITE, &h);
+    if (err == ESP_ERR_NVS_NOT_FOUND) {
+      continue;  // nothing stored yet
+    }
+    if (err == ESP_OK) {
+      err = nvs_erase_all(h);
+      if (err == ESP_OK) {
+        err = nvs_commit(h);
+      }
+      nvs_close(h);
+    }
+    if (err != ESP_OK) {
+      return err;
+    }
   }
-  err = nvs_erase_all(h);
-  if (err == ESP_OK) {
-    err = nvs_commit(h);
-  }
-  nvs_close(h);
-  return err;
+  return ESP_OK;
 }
 
 }  // namespace atrea::platform

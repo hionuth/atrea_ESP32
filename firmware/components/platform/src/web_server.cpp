@@ -256,31 +256,38 @@ esp_err_t staticHandler(httpd_req_t* req) {
 }
 
 void pushSnapshot(bool force);
+void pushForcedWork(void* /*arg*/) { pushSnapshot(true); }
 
-esp_err_t wsHandler(httpd_req_t* req) {
-  if (req->method == HTTP_GET) {  // handshake done: authenticate with the session cookie
-    Server& s = *g_server;
-    const int fd = httpd_req_to_sockfd(req);
-    std::array<char, 768> cookie{};
-    const std::string_view cookieHeader = header(req, "Cookie", cookie);
-    const std::string_view token = webapi::Api::cookieValue(cookieHeader, webapi::kSessionCookie);
-    if (!s.api.authenticate(cookieHeader, nowS())) {
-      ESP_LOGW(kTag, "WebSocket without a valid session refused");
-      return ESP_FAIL;
-    }
-    auto* slot = std::find_if(s.wsClients.begin(), s.wsClients.end(),
-                              [](const WsClient& c) { return c.fd < 0; });
-    if (slot == s.wsClients.end()) {
-      return ESP_FAIL;
-    }
-    slot->fd = fd;
-    slot->token.fill('\0');
-    std::memcpy(slot->token.data(), token.data(), std::min(token.size(), slot->token.size() - 1));
-    s.lastPushedRevision = UINT32_MAX;  // send a snapshot to the new client now
-    pushSnapshot(true);
-    return ESP_OK;
+// Before the upgrade: only clients with a valid session may open a WebSocket.
+esp_err_t wsPreHandshake(httpd_req_t* req) {
+  std::array<char, 768> cookie{};
+  if (!g_server->api.authenticate(header(req, "Cookie", cookie), nowS())) {
+    ESP_LOGW(kTag, "WebSocket without a valid session refused");
+    return ESP_FAIL;
   }
-  // Incoming frame (e.g. {"type":"ping"}): read and discard; control frames are automatic.
+  return ESP_OK;
+}
+
+// After the upgrade: remember the client and its session, then send it a snapshot.
+esp_err_t wsPostHandshake(httpd_req_t* req) {
+  Server& s = *g_server;
+  std::array<char, 768> cookie{};
+  const std::string_view token =
+      webapi::Api::cookieValue(header(req, "Cookie", cookie), webapi::kSessionCookie);
+  auto* slot = std::find_if(s.wsClients.begin(), s.wsClients.end(),
+                            [](const WsClient& c) { return c.fd < 0; });
+  if (slot == s.wsClients.end()) {
+    ESP_LOGW(kTag, "too many WebSocket clients");
+    return ESP_FAIL;
+  }
+  slot->fd = httpd_req_to_sockfd(req);
+  slot->token.fill('\0');
+  std::memcpy(slot->token.data(), token.data(), std::min(token.size(), slot->token.size() - 1));
+  return httpd_queue_work(s.https, pushForcedWork, nullptr);
+}
+
+// Frames from the client (e.g. {"type":"ping"}): read and discard; control frames are automatic.
+esp_err_t wsHandler(httpd_req_t* req) {
   httpd_ws_frame_t frame{};
   if (httpd_ws_recv_frame(req, &frame, 0) != ESP_OK) {
     return ESP_FAIL;
@@ -395,6 +402,8 @@ esp_err_t startWebServer(const DeviceConfig& config) {
   ws.method = HTTP_GET;
   ws.handler = wsHandler;
   ws.is_websocket = true;
+  ws.ws_pre_handshake_cb = wsPreHandshake;
+  ws.ws_post_handshake_cb = wsPostHandshake;
   httpd_register_uri_handler(server.https, &ws);
   for (httpd_method_t m : {HTTP_GET, HTTP_POST, HTTP_PUT, HTTP_DELETE}) {
     httpd_uri_t api{};

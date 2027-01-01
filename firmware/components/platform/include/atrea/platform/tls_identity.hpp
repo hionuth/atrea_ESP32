@@ -12,7 +12,7 @@ namespace atrea::platform {
 struct TlsIdentity {
   std::array<char, 1024> certPem{};
   std::array<char, 320> keyPem{};
-  std::array<char, 96> fingerprint{};  // SHA-256 of the DER certificate, "AB:CD:..."
+  std::array<char, 100> fingerprint{};  // SHA-256 of the DER certificate, "AB:CD:..." (95 chars)
 };
 
 /// Loads the identity from NVS, or generates and stores a new one. Returns false on failure.
