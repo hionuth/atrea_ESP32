@@ -2,6 +2,7 @@
 // Thin client for the device's REST API. Same-origin only; the session cookie is HttpOnly.
 import type {
   DeviceConfig,
+  Diagnostics,
   Health,
   Me,
   Role,
@@ -110,6 +111,25 @@ export const api = {
   changeOwnPassword: (current: string, next: string) =>
     request<undefined>("PUT", "/api/users/me/password", { current, new: next }),
   config: () => request<DeviceConfig>("GET", "/api/config"),
-  saveUnits: (units: { host: string; port: number }[]) =>
-    request<{ restart_in_s: number }>("PUT", "/api/config", { units }),
+  saveSettings: (units: { host: string; port: number }[], timezone: string) =>
+    request<{ restart_in_s: number }>("PUT", "/api/config", { units, timezone }),
+  exportConfig: () => request<Record<string, unknown>>("GET", "/api/config/export"),
+  importConfig: (config: unknown) => request<{ restart_in_s: number }>("POST", "/api/config/import", config),
+  diagnostics: () => request<Diagnostics>("GET", "/api/diag"),
+  logs: async () => {
+    const res = await fetch("/api/diag/logs", { credentials: "same-origin" });
+    if (!res.ok) throw new ApiError(res.status, res.statusText);
+    return res.text();
+  },
+  eraseCrash: () => request<undefined>("DELETE", "/api/diag/coredump"),
 };
+
+/** Offers `text` as a file download (no server round trip; CSP-safe blob URL). */
+export function downloadText(filename: string, text: string, type = "application/json") {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

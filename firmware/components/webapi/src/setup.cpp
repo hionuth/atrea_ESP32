@@ -62,6 +62,17 @@ SetupParse fail(SetupProblem problem, const char* detail) {
 
 }  // namespace
 
+bool validTimezone(std::string_view tz) {
+  if (tz.empty() || tz.size() > 47 ||
+      (std::isalpha(static_cast<unsigned char>(tz.front())) == 0 && tz.front() != '<')) {
+    return false;
+  }
+  return std::all_of(tz.begin(), tz.end(), [](char c) {
+    return std::isalnum(static_cast<unsigned char>(c)) != 0 ||
+           std::string_view("+-,./:<>").find(c) != std::string_view::npos;
+  });
+}
+
 bool validHost(std::string_view host) {
   if (host.empty() || host.size() > 63) {
     return false;

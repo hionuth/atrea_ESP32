@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "preact/hooks";
 
 import { api } from "./api";
 import { Dashboard } from "./components/Dashboard";
+import { Diagnostics } from "./components/Diagnostics";
 import { Header } from "./components/Header";
 import { Login } from "./components/Login";
 import { Settings } from "./components/Settings";
@@ -12,10 +13,15 @@ import { formatUptime } from "./format";
 import { type LiveStatus, startLive } from "./live";
 import type { Health, Me, Unit } from "./types";
 
-export type Route = { page: "dashboard" } | { page: "unit"; id: number } | { page: "settings" };
+export type Route =
+  | { page: "dashboard" }
+  | { page: "unit"; id: number }
+  | { page: "settings" }
+  | { page: "diagnostics" };
 
 export function parseRoute(hash: string): Route {
   if (hash === "#/settings") return { page: "settings" };
+  if (hash === "#/diagnostics") return { page: "diagnostics" };
   const m = /^#\/unit\/(\d+)$/.exec(hash);
   return m ? { page: "unit", id: Number(m[1]) } : { page: "dashboard" };
 }
@@ -89,6 +95,8 @@ export function App() {
           <UnitDetail unit={units?.find((u) => u.id === route.id)} />
         ) : route.page === "settings" ? (
           <Settings me={me} onSignedOut={signedOut} />
+        ) : route.page === "diagnostics" ? (
+          <Diagnostics me={me} />
         ) : (
           <Dashboard units={units} />
         )}

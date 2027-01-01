@@ -9,6 +9,7 @@ import {
   toRequest,
   validateNewPassword,
   validateSetup,
+  validateTimezone,
   validateUnits,
   validateUsername,
 } from "./setup-validation";
@@ -106,5 +107,15 @@ describe("settings validation", () => {
     expect(validateUnits(["", ""], ["502", "502"])).toMatch(/at least one/);
     expect(validateUnits(["192.0.2.10", ""], ["70000", "502"])).toMatch(/port/);
     expect(validateUnits(["192.0.2.10", "unit2.lan"], ["502", "5021"])).toBeNull();
+  });
+});
+
+describe("time zone", () => {
+  it("accepts POSIX TZ strings like the device", () => {
+    expect(validateTimezone("EET-2EEST,M3.5.0/3,M10.5.0/4")).toBeNull();
+    expect(validateTimezone("<+0330>-3:30")).toBeNull();
+    expect(validateTimezone("Europe/Bucharest x")).not.toBeNull();
+    expect(validateTimezone("1UTC")).not.toBeNull();
+    expect(validateTimezone("")).not.toBeNull();
   });
 });

@@ -104,4 +104,27 @@ export interface UserEntry {
 export interface DeviceConfig {
   wifi: { ssid: string };
   units: { host: string; port: number }[];
+  timezone: string;
+}
+
+/** GET /api/diag (admin). */
+export interface Diagnostics {
+  firmware: string;
+  build: string;
+  partition: string;
+  reset_reason: string;
+  uptime_s: number;
+  free_heap: number;
+  min_free_heap: number;
+  largest_free_block: number;
+  tasks: number;
+  rssi: number;
+  time_synced: boolean;
+  crash: null | {
+    task: string;
+    pc: string;
+    backtrace: string[];
+    backtrace_complete: boolean;
+    size: number;
+  };
 }

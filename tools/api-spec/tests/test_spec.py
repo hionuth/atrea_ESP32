@@ -17,7 +17,13 @@ FIRMWARE = [
 WEB_CLIENT = ROOT / "web" / "src" / "api.ts"
 
 # Literal "/api/..." strings in C++ that are prefixes for matching, not routes.
-PREFIXES = {"/api/units/", "/api/users/", "/api/setup/", "/api/*"}  # "/api/*": server wildcard
+PREFIXES = {
+    "/api/units/",
+    "/api/users/",
+    "/api/setup/",
+    "/api/diag/",
+    "/api/*",
+}  # "/api/*": server wildcard
 
 
 @pytest.fixture(scope="module")

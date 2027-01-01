@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdio>
+#include <cstring>
 #include <string>
 
 #include "api_fixture.hpp"
@@ -22,19 +23,22 @@ class FakeSettings final : public SettingsHandler {
     stored = u;
     return true;
   }
-  SetupSaved current() override {
-    SetupSaved s;
+  DeviceSettings current() override {
+    DeviceSettings s;
     std::snprintf(s.wifiSsid.data(), s.wifiSsid.size(), "%s", "HomeWiFi");  // NOLINT
     s.units = units;
+    s.timezone = timezone;
     return s;
   }
-  bool saveUnits(const std::array<SetupUnit, kSetupUnitCount>& u) override {
-    units = u;
+  bool saveSettings(const DeviceSettings& d) override {
+    units = d.units;
+    timezone = d.timezone;
     ++unitSaves;
     return !failSaves;
   }
   UserStore stored;
   std::array<SetupUnit, kSetupUnitCount> units{};
+  std::array<char, 48> timezone{'E', 'E', 'T', '-', '2'};
   int accountSaves = 0;
   int unitSaves = 0;
   bool failSaves = false;
@@ -184,7 +188,7 @@ TEST_F(SettingsTest, AdminReadsAndChangesUnitAddresses) {
                 "192.0.2.10");
   EXPECT_EQ(call(Method::kGet, "/api/config", admin).body,
             R"({"wifi":{"ssid":"HomeWiFi"},"units":[{"host":"192.0.2.10","port":502},)"
-            R"({"host":"","port":502}]})");
+            R"({"host":"","port":502}],"timezone":"EET-2"})");
 
   const auto saved = call(Method::kPut, "/api/config", admin,
                           R"({"units":[{"host":"192.0.2.20","port":5020},{"host":"unit2.lan"}]})");
@@ -206,6 +210,133 @@ TEST_F(SettingsTest, AdminReadsAndChangesUnitAddresses) {
   EXPECT_EQ(call(Method::kPut, "/api/config", admin, "not json").status, 400);
   EXPECT_EQ(settings.unitSaves, 1);
   EXPECT_EQ(call(Method::kDelete, "/api/config", admin).status, 405);
+  EXPECT_STREQ(settings.timezone.data(), "EET-2");  // not given: kept
+
+  const auto tz = call(Method::kPut, "/api/config", admin,
+                       R"({"units":[{"host":"192.0.2.20"},{"host":""}],)"
+                       R"("timezone":"EET-2EEST,M3.5.0/3,M10.5.0/4"})");
+  EXPECT_EQ(tz.status, 202) << tz.body;
+  EXPECT_STREQ(settings.timezone.data(), "EET-2EEST,M3.5.0/3,M10.5.0/4");
+  const auto badTz =
+      call(Method::kPut, "/api/config", admin,
+           R"({"units":[{"host":"192.0.2.20"},{"host":""}],"timezone":"Europe/Bucharest; rm"})");
+  EXPECT_EQ(badTz.status, 400);
+  EXPECT_NE(badTz.body.find("POSIX TZ"), std::string::npos);
+}
+
+TEST_F(SettingsTest, ExportsAndImportsTheConfiguration) {
+  const std::string admin = loginCookie();
+  std::snprintf(settings.units[1].host.data(), settings.units[1].host.size(), "%s",  // NOLINT
+                "192.0.2.11");
+  settings.units[1].port = 5021;
+  const auto exported = call(Method::kGet, "/api/config/export", admin);
+  ASSERT_EQ(exported.status, 200);
+  EXPECT_EQ(exported.body, R"({"format":"atrea-controller-config","version":1,"firmware":"0.0.1",)"
+                           R"("units":[{"host":"","port":502},{"host":"192.0.2.11","port":5021}],)"
+                           R"("timezone":"EET-2"})");
+  EXPECT_EQ(exported.body.find("ssid"), std::string::npos);  // no Wi-Fi, no accounts
+  EXPECT_EQ(exported.body.find("admin"), std::string::npos);
+
+  // Round trip into a "new" controller.
+  settings.units = {};
+  settings.timezone = {'U', 'T', 'C', '0'};
+  const auto imported = call(Method::kPost, "/api/config/import", admin, exported.body);
+  EXPECT_EQ(imported.status, 202) << imported.body;
+  EXPECT_STREQ(settings.units[1].host.data(), "192.0.2.11");
+  EXPECT_EQ(settings.units[1].port, 5021);
+  EXPECT_STREQ(settings.timezone.data(), "EET-2");
+
+  EXPECT_EQ(call(Method::kPost, "/api/config/import", admin,
+                 R"({"units":[{"host":"192.0.2.10"},{"host":""}]})")
+                .status,
+            400);  // no format marker
+  const auto newer = call(Method::kPost, "/api/config/import", admin,
+                          R"({"format":"atrea-controller-config","version":2,"units":[]})");
+  EXPECT_EQ(newer.status, 400);
+  EXPECT_NE(newer.body.find("newer firmware"), std::string::npos);
+  EXPECT_EQ(call(Method::kPost, "/api/config/import", admin,
+                 R"({"format":"atrea-controller-config","version":1,)"
+                 R"("units":[{"host":"bad host!"},{"host":""}]})")
+                .status,
+            400);
+  EXPECT_EQ(call(Method::kGet, "/api/config/import", admin).status, 405);
+  EXPECT_EQ(call(Method::kPost, "/api/config/export", admin).status, 405);
+  EXPECT_EQ(call(Method::kGet, "/api/config/other", admin).status, 404);
+}
+
+class FakeDiagnostics final : public DiagnosticsHandler {
+ public:
+  DiagInfo info() override {
+    DiagInfo d;
+    d.resetReason = "software restart";
+    d.partition = "ota_1";
+    std::snprintf(d.build.data(), d.build.size(), "%s", "0123456789abcdef");  // NOLINT
+    d.largestFreeBlock = 65536;
+    d.taskCount = 17;
+    return d;
+  }
+  std::optional<CrashSummary> crash() override {
+    if (!hasCrash) {
+      return std::nullopt;
+    }
+    CrashSummary c;
+    std::snprintf(c.task.data(), c.task.size(), "%s", "unit1");  // NOLINT
+    c.pc = 0x400d1234;
+    c.backtrace[0] = 0x400d1234;
+    c.backtrace[1] = 0x40081f00;
+    c.depth = 2;
+    c.sizeBytes = 12345;
+    return c;
+  }
+  bool eraseCrash() override {
+    const bool had = hasCrash;
+    hasCrash = false;
+    return had;
+  }
+  std::size_t copyLogs(char* out, std::size_t capacity) override {
+    constexpr std::string_view kLog = "I (10) atrea: hello\n";
+    const std::size_t n = kLog.size() < capacity ? kLog.size() : capacity;
+    std::memcpy(out, kLog.data(), n);
+    return n;
+  }
+  bool hasCrash = true;
+};
+
+TEST_F(SettingsTest, DiagnosticsShowTheDeviceStateLogsAndTheLastCrash) {
+  const std::string admin = loginCookie();
+  EXPECT_EQ(call(Method::kGet, "/api/diag", admin).status, 503);  // no handler yet
+  FakeDiagnostics diag;
+  api.setDiagnostics(&diag);
+
+  const auto info = call(Method::kGet, "/api/diag", admin);
+  ASSERT_EQ(info.status, 200) << info.body;
+  EXPECT_EQ(info.body,
+            R"({"firmware":"0.0.1","build":"0123456789abcdef","partition":"ota_1",)"
+            R"("reset_reason":"software restart","uptime_s":123,"free_heap":200000,)"
+            R"("min_free_heap":190000,"largest_free_block":65536,"tasks":17,"rssi":-60,)"
+            R"("time_synced":true,"crash":{"task":"unit1","pc":"0x400d1234",)"
+            R"("backtrace":["0x400d1234","0x40081f00"],"backtrace_complete":true,"size":12345}})");
+
+  const auto logs = call(Method::kGet, "/api/diag/logs", admin);
+  EXPECT_EQ(logs.status, 200);
+  EXPECT_EQ(logs.contentType, "text/plain; charset=utf-8");
+  EXPECT_EQ(logs.body, "I (10) atrea: hello\n");
+
+  EXPECT_EQ(call(Method::kDelete, "/api/diag/coredump", admin).status, 204);
+  EXPECT_EQ(call(Method::kDelete, "/api/diag/coredump", admin).status, 404);
+  EXPECT_NE(call(Method::kGet, "/api/diag", admin).body.find(R"("crash":null)"), std::string::npos);
+  EXPECT_EQ(call(Method::kPost, "/api/diag/logs", admin).status, 405);
+  EXPECT_EQ(call(Method::kGet, "/api/diag/other", admin).status, 404);
+}
+
+TEST(Timezone, AcceptsPosixTzStrings) {
+  for (const char* tz : {"UTC0", "EET-2EEST,M3.5.0/3,M10.5.0/4", "<+0330>-3:30", "CET-1CEST"}) {
+    EXPECT_TRUE(validTimezone(tz)) << tz;
+  }
+  for (const char* tz : {"", "Europe/Bucharest x", "1UTC", "EET;reboot", "EET\n",
+                         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"}) {
+    EXPECT_FALSE(validTimezone(tz)) << tz;
+  }
 }
 
 TEST_F(ApiTest, SettingsAnswer503WithoutAHandler) {
@@ -214,17 +345,17 @@ TEST_F(ApiTest, SettingsAnswer503WithoutAHandler) {
   EXPECT_EQ(call(Method::kGet, "/api/config", admin).status, 503);
 }
 
-TEST_F(SettingsTest, FirmwareUploadNeedsAnAdminAndTheCsrfHeader) {
-  auto authorize = [this](std::string_view cookie, bool csrf) {
+TEST_F(SettingsTest, StreamedRoutesNeedAnAdminAndTheCsrfHeaderToChangeState) {
+  auto authorize = [this](std::string_view cookie, bool csrf, Method method = Method::kPost) {
     std::vector<char> buffer(1024);
     Response res(buffer.data(), buffer.size());
     Request req;
-    req.method = Method::kPost;
+    req.method = method;
     req.path = "/api/ota";
     req.cookieHeader = cookie;
     req.requestedWith = csrf ? kCsrfHeaderValue : "";
     req.nowS = 1000;
-    const bool ok = api.authorizeUpload(req, res);
+    const bool ok = api.authorizeAdminStream(req, res);
     return ok ? 0 : res.status;
   };
   const std::string admin = loginCookie();
@@ -234,6 +365,8 @@ TEST_F(SettingsTest, FirmwareUploadNeedsAnAdminAndTheCsrfHeader) {
   EXPECT_EQ(authorize(viewer, true), 403);
   EXPECT_EQ(authorize("", true), 401);
   EXPECT_EQ(authorize("sid=forged", true), 401);
+  EXPECT_EQ(authorize(admin, false, Method::kGet), 0);  // downloads come from plain links
+  EXPECT_EQ(authorize(viewer, false, Method::kGet), 403);
   class NoSetup final : public SetupHandler {
     std::size_t scan(WifiNetwork* /*out*/, std::size_t /*max*/) override { return 0; }
     bool submit(const SetupConfig& /*c*/, uint32_t& /*r*/) override { return false; }
@@ -273,6 +406,8 @@ constexpr Route kRoutes[] = {
 };
 
 TEST_F(SettingsTest, RoleMatrix) {
+  FakeDiagnostics diag;
+  api.setDiagnostics(&diag);
   for (const Route& r : kRoutes) {
     SCOPED_TRACE(r.path);
     EXPECT_EQ(call(r.method, r.path, {}, r.body).status, 401);

@@ -9,6 +9,7 @@
 
 #include "atrea/platform/auth_store.hpp"
 #include "atrea/platform/config_store.hpp"
+#include "atrea/platform/diagnostics.hpp"
 #include "atrea/platform/ota_update.hpp"
 #include "atrea/platform/state_store.hpp"
 #include "atrea/platform/time_sync.hpp"
@@ -99,9 +100,9 @@ class PlatformSettings final : public webapi::SettingsHandler {
   bool saveAccounts(const webapi::UserStore& users) override {
     return platform::saveAccounts(users);
   }
-  webapi::SetupSaved current() override {
+  webapi::DeviceSettings current() override {
     const DeviceConfig config = loadConfig();
-    webapi::SetupSaved s;
+    webapi::DeviceSettings s;
     std::memcpy(s.wifiSsid.data(), config.wifiSsid.data(),
                 std::min(s.wifiSsid.size(), config.wifiSsid.size()) - 1);
     for (std::size_t i = 0; i < kUnitCount && i < s.units.size(); ++i) {
@@ -109,21 +110,26 @@ class PlatformSettings final : public webapi::SettingsHandler {
                   std::min(s.units.at(i).host.size(), config.units.at(i).host.size()) - 1);
       s.units.at(i).port = config.units.at(i).port;
     }
+    std::memcpy(s.timezone.data(), config.timezone.data(),
+                std::min(s.timezone.size(), config.timezone.size()) - 1);
     return s;
   }
-  bool saveUnits(const std::array<webapi::SetupUnit, webapi::kSetupUnitCount>& units) override {
+  bool saveSettings(const webapi::DeviceSettings& settings) override {
     DeviceConfig config = loadConfig();
-    for (std::size_t i = 0; i < kUnitCount && i < units.size(); ++i) {
+    for (std::size_t i = 0; i < kUnitCount && i < settings.units.size(); ++i) {
       config.units.at(i).host.fill('\0');
-      std::memcpy(config.units.at(i).host.data(), units.at(i).host.data(),
-                  std::min(config.units.at(i).host.size(), units.at(i).host.size()) - 1);
-      config.units.at(i).port = units.at(i).port;
+      std::memcpy(config.units.at(i).host.data(), settings.units.at(i).host.data(),
+                  std::min(config.units.at(i).host.size(), settings.units.at(i).host.size()) - 1);
+      config.units.at(i).port = settings.units.at(i).port;
     }
+    config.timezone.fill('\0');
+    std::memcpy(config.timezone.data(), settings.timezone.data(),
+                std::min(config.timezone.size(), settings.timezone.size()) - 1);
     if (saveConfig(config) != ESP_OK) {
       return false;
     }
-    ESP_LOGI(kTag, "unit addresses changed in the settings; restarting in 3 s");
-    restartSoon();  // the polling tasks start again with the new addresses
+    ESP_LOGI(kTag, "settings changed; restarting in 3 s");
+    restartSoon();  // the polling tasks and the clock start again with the new settings
     return true;
   }
 };
@@ -151,7 +157,13 @@ class PlatformSetup final : public webapi::SetupHandler {
     const Guard g(mutex_);
     return confirmation_.status(nowS());
   }
-  webapi::SetupSaved saved() override { return PlatformSettings().current(); }
+  webapi::SetupSaved saved() override {
+    const webapi::DeviceSettings current = PlatformSettings().current();
+    webapi::SetupSaved s;
+    s.wifiSsid = current.wifiSsid;
+    s.units = current.units;
+    return s;
+  }
   bool awaiting() {
     const Guard g(mutex_);
     return confirmation_.status(nowS()).state == webapi::SetupConfirmation::State::kWaiting;
@@ -379,7 +391,7 @@ esp_err_t otaHandler(httpd_req_t* req) {
   request.clientAddress = clientAddress(req);
   request.nowS = nowS();
   webapi::Response response(s.responseBody.data(), s.responseBody.size());
-  if (!s.api.authorizeUpload(request, response)) {
+  if (!s.api.authorizeAdminStream(request, response)) {
     httpd_resp_set_hdr(req, "Connection", "close");  // don't read a large refused body
     return sendResponse(req, response);
   }
@@ -402,6 +414,24 @@ esp_err_t otaHandler(httpd_req_t* req) {
   const esp_err_t sent = sendResponse(req, response);
   restartSoon();  // closes the unit connections first
   return sent;
+}
+
+// Core dump of the last crash (admin), streamed from flash.
+esp_err_t coreDumpHandler(httpd_req_t* req) {
+  Server& s = *g_server;
+  std::array<char, 768> cookie{};
+  webapi::Request request;
+  request.method = webapi::Method::kGet;
+  request.path = req->uri;
+  request.cookieHeader = header(req, "Cookie", cookie);
+  request.clientAddress = clientAddress(req);
+  request.nowS = nowS();
+  webapi::Response response(s.responseBody.data(), s.responseBody.size());
+  if (!s.api.authorizeAdminStream(request, response)) {
+    return sendResponse(req, response);
+  }
+  securityHeaders(req);
+  return sendCoreDump(req);
 }
 
 // The embedded web app (docs/06-web-api-and-ui.md#the-pwa). Hash routing: no server routes.
@@ -551,6 +581,7 @@ esp_err_t initWebServer(const DeviceConfig& config) {
   g_server = &server;
   loadAccounts(server.users);
   server.api.setSettings(&server.settings);
+  server.api.setDiagnostics(&diagnostics());
   return loadOrCreateTlsIdentity(server.tls) ? ESP_OK : ESP_FAIL;
 }
 
@@ -590,7 +621,7 @@ esp_err_t startWebServer(bool setupMode) {
   conf.httpd.max_open_sockets = 3;  // each TLS session costs RAM (no PSRAM)
   conf.httpd.lru_purge_enable = true;
   conf.httpd.stack_size = 10240;
-  conf.httpd.max_uri_handlers = 8;
+  conf.httpd.max_uri_handlers = 12;
   conf.httpd.uri_match_fn = httpd_uri_match_wildcard;
   ESP_RETURN_ON_ERROR(httpd_ssl_start(&server.https, &conf), kTag, "HTTPS server failed");
 
@@ -607,6 +638,11 @@ esp_err_t startWebServer(bool setupMode) {
   ota.method = HTTP_POST;
   ota.handler = otaHandler;
   httpd_register_uri_handler(server.https, &ota);
+  httpd_uri_t coredump{};
+  coredump.uri = "/api/diag/coredump";
+  coredump.method = HTTP_GET;
+  coredump.handler = coreDumpHandler;
+  httpd_register_uri_handler(server.https, &coredump);
   for (httpd_method_t m : {HTTP_GET, HTTP_POST, HTTP_PUT, HTTP_DELETE}) {
     httpd_uri_t api{};
     api.uri = "/api/*";
