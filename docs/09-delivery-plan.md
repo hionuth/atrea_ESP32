@@ -79,14 +79,15 @@ Acceptance:
 - [ ] Probe report for both units committed, and the register doc updated.
 - [ ] ATOM Lite connects to Wi-Fi and shows LED states. Chip revision recorded.
 
-## M2 — Monitoring MVP, release v0.1 (L)
+## M2 — Monitoring MVP, release v0.1 (L) — *in progress*
 
 **Goal:** both units visible live on the phone, behind sign-in.
 
 Deliverables:
 
 - Core: Modbus TCP codec, RD5 decoders and alarm table, poll planner, state model. Unit-tested
-  on the host, integration-tested against `rd5-sim`.
+  on the host, integration-tested against `rd5-sim`. **Done** (portable core and socket
+  transport, end-to-end test against the simulator in CI).
 - Platform: per-unit Modbus tasks with reconnect and backoff, NVS config (encrypted), SNTP.
 - HTTPS server with a self-signed certificate, authentication (users, roles, lockout, sessions),
   REST endpoints for read-only use, WebSocket deltas.

@@ -12,3 +12,6 @@ All notable changes are recorded here. The format follows
 - M0 foundations: ESP-IDF firmware skeleton, portable core with host tests, web UI skeleton,
   read-only `rd5-probe` tool, and the CI and security pipeline.
 - `tools/rd5-sim`: Modbus TCP simulator of the DUPLEX 280 and 380 ECV5 units.
+- Firmware core (M2): Modbus TCP codec, RD5 register map and alarm table, poll planner,
+  unit state model, and a portable Modbus TCP client over BSD sockets. Tested on the host and
+  end to end against the simulator in CI.

@@ -4,6 +4,12 @@
 # for the firmware, and as a plain static library for host tests.
 
 set(ATREA_CORE_SRCS
+    "src/modbus/codec.cpp"
+    "src/model/unit_state.cpp"
+    "src/poll/batches.cpp"
+    "src/poll/planner.cpp"
+    "src/rd5/alarms.cpp"
+    "src/rd5/registers.cpp"
     "src/rd5/temperature.cpp"
 )
 
@@ -14,5 +20,5 @@ else()
     add_library(atrea_core STATIC ${ATREA_CORE_SRCS})
     target_include_directories(atrea_core PUBLIC include)
     target_compile_features(atrea_core PUBLIC cxx_std_17)
-    target_compile_options(atrea_core PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Werror)
+    target_compile_options(atrea_core PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Werror -fno-exceptions)
 endif()

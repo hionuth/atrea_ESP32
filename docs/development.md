@@ -36,6 +36,14 @@ cmake -S firmware/test/host -B build/host -G Ninja      # ASan + UBSan on by def
 cmake --build build/host && ctest --test-dir build/host --output-on-failure
 ```
 
+End-to-end against the simulator (the same step CI runs):
+
+```bash
+(cd tools/rd5-sim && python3 -m rd5_sim --unit ecv380 --port 5021 --strict-timing \
+   --min-batch-interval 0.2 --extra-connection replace &)
+ATREA_SIM_PORT=5021 ATREA_SIM_SPACING_MS=200 ctest --test-dir build/host -R SimIntegration
+```
+
 Coverage: configure with `-DATREA_SANITIZE=OFF -DATREA_COVERAGE=ON`, then
 `gcovr -r . --filter firmware/components/core/ build/cov`.
 

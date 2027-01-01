@@ -34,13 +34,25 @@ set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(googletest)
 
 add_subdirectory(../../components/core core)
+add_subdirectory(../../components/transport transport)
 
 enable_testing()
+include(GoogleTest)
+
 add_executable(core_tests
+    model/unit_state_test.cpp
+    modbus/codec_test.cpp
+    poll/planner_test.cpp
+    rd5/alarms_test.cpp
+    rd5/registers_test.cpp
     rd5/temperature_test.cpp
 )
 target_link_libraries(core_tests PRIVATE atrea_core GTest::gtest_main)
 target_compile_options(core_tests PRIVATE -Wall -Wextra -Werror)
-
-include(GoogleTest)
 gtest_discover_tests(core_tests)
+
+# End-to-end against tools/rd5-sim. Skipped unless ATREA_SIM_PORT is set (CI starts the simulator).
+add_executable(sim_integration_tests integration/sim_integration_test.cpp)
+target_link_libraries(sim_integration_tests PRIVATE atrea_core atrea_transport GTest::gtest_main)
+target_compile_options(sim_integration_tests PRIVATE -Wall -Wextra -Werror)
+gtest_discover_tests(sim_integration_tests)
