@@ -14,4 +14,12 @@ namespace atrea::platform {
 
 esp_err_t startUnitTask(std::size_t index, const UnitConfig& config, uint32_t spacingMs);
 
+/// Stops polling and closes the Modbus TCP connections cleanly, waiting up to `timeoutMs` for a
+/// request in progress. The units allow one connection each, so a connection dropped without
+/// closing (reset) blocks reconnecting until the unit gives up on it.
+void stopUnitTasks(uint32_t timeoutMs);
+
+/// Restarts the device after stopUnitTasks. Use for every restart the firmware decides on.
+[[noreturn]] void restartDevice();
+
 }  // namespace atrea::platform

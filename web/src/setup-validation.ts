@@ -23,17 +23,32 @@ export function validateSetup(f: SetupForm, accountsExist = false): string | nul
   if (f.ssid.trim().length === 0 || f.ssid.length > 32) return "Choose a Wi-Fi network (1 to 32 characters).";
   if (f.wifiPassword.length < 8 || f.wifiPassword.length > 64) return "The Wi-Fi password must have 8 to 64 characters.";
   if (!keepsAccounts(f, accountsExist)) {
-    if (!/^[A-Za-z0-9._-]{1,31}$/.test(f.username)) return "Username: 1 to 31 letters, digits, '.', '_' or '-'.";
-    if (f.password.length < 12 || f.password.length > 64) return "The admin password must have 12 to 64 characters.";
-    if (f.password.toLowerCase() === f.username.toLowerCase()) return "The password must differ from the username.";
-    if (f.password !== f.confirm) return "The two passwords don't match.";
+    const problem = validateUsername(f.username) ?? validateNewPassword(f.username, f.password, f.confirm);
+    if (problem) return problem;
   }
-  const hosts = f.hosts.map((h) => h.trim());
-  if (hosts.every((h) => h === "")) return "Enter the address of at least one unit.";
+  return validateUnits(f.hosts, f.ports);
+}
+
+export function validateUsername(username: string): string | null {
+  if (!/^[A-Za-z0-9._-]{1,31}$/.test(username)) return "Username: 1 to 31 letters, digits, '.', '_' or '-'.";
+  return null;
+}
+
+/** The device's password policy, checked early: 12 to 64 characters, not the user name. */
+export function validateNewPassword(username: string, password: string, confirm: string): string | null {
+  if (password.length < 12 || password.length > 64) return "The password must have 12 to 64 characters.";
+  if (password.toLowerCase() === username.toLowerCase()) return "The password must differ from the username.";
+  if (password !== confirm) return "The two passwords don't match.";
+  return null;
+}
+
+export function validateUnits(hosts: readonly string[], ports: readonly string[]): string | null {
+  const trimmed = hosts.map((h) => h.trim());
+  if (trimmed.every((h) => h === "")) return "Enter the address of at least one unit.";
   for (let i = 0; i < 2; i++) {
-    const host = hosts[i] ?? "";
+    const host = trimmed[i] ?? "";
     if (host !== "" && !HOST.test(host)) return `Unit ${i + 1}: enter a valid IP address (four numbers separated by dots).`;
-    const port = Number(f.ports[i]);
+    const port = Number(ports[i]);
     if (!Number.isInteger(port) || port < 1 || port > 65535) return `Unit ${i + 1}: the port must be 1 to 65535.`;
   }
   return null;

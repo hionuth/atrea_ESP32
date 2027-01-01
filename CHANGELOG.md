@@ -36,6 +36,14 @@ All notable changes are recorded here. The format follows
   hasn't connected 3 minutes after boot, the setup network opens again while the device retries
   (admin fields optional, button still required), and closes once the Wi-Fi connects.
 - `tools/soak`: soak-test monitor and report (reboots, free-heap trend, availability).
+- Settings page (M2): everyone can change their own password (the current one is required and
+  wrong guesses are throttled); admins change the unit addresses (the controller restarts to
+  apply them) and manage up to 4 users (add as admin or view only, set a new password, delete).
+  Deleting a user or setting their password signs them out everywhere. API: `/api/users`,
+  `/api/users/{name}`, `/api/users/{name}/password`, `/api/users/me/password`, `/api/config`.
+- `docs/api/openapi.yaml`: the REST API, checked in CI against the routes in the firmware and
+  the app (`tools/api-spec`). A role-matrix test checks every signed-in route as anonymous,
+  viewer and admin.
 
 ### Fixed
 
@@ -46,6 +54,9 @@ All notable changes are recorded here. The format follows
   can't run while the station is busy retrying. The scan now pauses the retries, waits for the
   station to settle, and logs a failure. The "Reconnect Atrea" form now starts from the saved
   network and unit addresses instead of empty fields.
+- Restarts the firmware decides on (settings, setup) now close the Modbus connections first.
+  Before, the units (like the simulator) kept the dead connection and refused the controller
+  for minutes after the restart, because they accept only one Modbus TCP client.
 
 - Found on the device: main-task stack overflow during certificate generation; PBKDF2 cost
   tuned (20,000 iterations took 3.1 s, now 4,000); factory reset now also wipes accounts and the

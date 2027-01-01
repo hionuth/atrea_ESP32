@@ -73,6 +73,16 @@ const uint8_t* bytes(std::string_view s) {
 
 const char* toString(Role role) { return role == Role::kAdmin ? "admin" : "viewer"; }
 
+std::optional<Role> roleFromString(std::string_view text) {
+  if (text == "admin") {
+    return Role::kAdmin;
+  }
+  if (text == "viewer") {
+    return Role::kViewer;
+  }
+  return std::nullopt;
+}
+
 // ----- passwords -----------------------------------------------------------------------------
 
 bool validUsername(std::string_view username) {
@@ -164,6 +174,47 @@ UserStore::Result UserStore::add(std::string_view name, std::string_view passwor
   u.role = role;
   u.password = *hash;
   return Result::kOk;
+}
+
+UserStore::Result UserStore::remove(std::string_view name) {
+  for (std::size_t i = 0; i < count_; ++i) {
+    if (users_.at(i).nameView() == name) {
+      for (std::size_t j = i + 1; j < count_; ++j) {
+        users_.at(j - 1) = users_.at(j);
+      }
+      users_.at(--count_) = User{};
+      return Result::kOk;
+    }
+  }
+  return Result::kNotFound;
+}
+
+UserStore::Result UserStore::setPassword(std::string_view name, std::string_view password,
+                                         uint32_t iterations) {
+  for (std::size_t i = 0; i < count_; ++i) {
+    User& u = users_.at(i);
+    if (u.nameView() != name) {
+      continue;
+    }
+    if (checkPasswordPolicy(name, password) != PasswordProblem::kNone) {
+      return Result::kWeakPassword;
+    }
+    const auto hash = hashPassword(password, iterations);
+    if (!hash) {
+      return Result::kHashFailed;
+    }
+    u.password = *hash;
+    return Result::kOk;
+  }
+  return Result::kNotFound;
+}
+
+std::size_t UserStore::adminCount() const {
+  std::size_t n = 0;
+  for (std::size_t i = 0; i < count_; ++i) {
+    n += users_.at(i).role == Role::kAdmin ? 1U : 0U;
+  }
+  return n;
 }
 
 const User* UserStore::find(std::string_view name) const {

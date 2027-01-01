@@ -92,3 +92,16 @@ export interface Snapshot {
   type: "snapshot";
   units: Unit[];
 }
+
+export type Role = "admin" | "viewer";
+
+export interface UserEntry {
+  username: string;
+  role: Role;
+}
+
+/** Device settings an admin can see (GET /api/config); never includes the Wi-Fi password. */
+export interface DeviceConfig {
+  wifi: { ssid: string };
+  units: { host: string; port: number }[];
+}

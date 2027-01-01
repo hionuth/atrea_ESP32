@@ -5,12 +5,16 @@
 #include <charconv>
 #include <cstring>
 
+#include "api_internal.hpp"
 #include "atrea/rd5/alarms.hpp"
 #include "cJSON.h"
 
 namespace atrea::webapi {
 namespace {
 
+using detail::finish;
+using detail::problem;
+using detail::setSessionCookie;
 using model::Sensor;
 
 constexpr uint32_t kStaleAfterMs = 60'000;  // 3 x the 20 s poll interval of control/temperatures
@@ -43,33 +47,6 @@ class Text {
   std::size_t size_ = 0;
 };
 
-void finish(Response& res, const JsonWriter& json) {
-  if (!json.ok()) {
-    res.status = 500;
-    res.contentType = "application/problem+json";
-    static constexpr std::string_view kOverflow =
-        R"({"type":"about:blank","title":"Response too large","status":500})";
-    const std::size_t n = kOverflow.size() < res.capacity ? kOverflow.size() : 0;
-    std::memcpy(res.body, kOverflow.data(), n);
-    res.length = n;
-    return;
-  }
-  res.length = json.size();
-}
-
-void problem(Response& res, int status, std::string_view title, std::string_view detail = {}) {
-  res.status = status;
-  res.contentType = "application/problem+json";
-  JsonWriter json(res.body, res.capacity);
-  json.beginObject().key("type").string("about:blank").key("title").string(title);
-  json.key("status").number(status);
-  if (!detail.empty()) {
-    json.key("detail").string(detail);
-  }
-  json.endObject();
-  finish(res, json);
-}
-
 void optionalTemp(JsonWriter& json, std::string_view name,
                   const std::optional<rd5::DeciCelsius>& t) {
   json.key(name);
@@ -97,17 +74,50 @@ std::optional<std::size_t> unitIndexFromPath(std::string_view path) {
   return static_cast<std::size_t>(c - '1');
 }
 
+}  // namespace
+
+namespace detail {
+
+void finish(Response& res, const JsonWriter& json) {
+  if (!json.ok()) {
+    res.status = 500;
+    res.contentType = "application/problem+json";
+    static constexpr std::string_view kOverflow =
+        R"({"type":"about:blank","title":"Response too large","status":500})";
+    const std::size_t n = kOverflow.size() < res.capacity ? kOverflow.size() : 0;
+    std::memcpy(res.body, kOverflow.data(), n);
+    res.length = n;
+    return;
+  }
+  res.length = json.size();
+}
+
+void problem(Response& res, int status, std::string_view title, std::string_view detail) {
+  res.status = status;
+  res.contentType = "application/problem+json";
+  JsonWriter json(res.body, res.capacity);
+  json.beginObject().key("type").string("about:blank").key("title").string(title);
+  json.key("status").number(status);
+  if (!detail.empty()) {
+    json.key("detail").string(detail);
+  }
+  json.endObject();
+  finish(res, json);
+}
+
 void setSessionCookie(Response& res, std::string_view token, uint32_t maxAgeS) {
   Text(res.setCookie) << kSessionCookie << "=" << token << "; Path=/; Max-Age=" << maxAgeS
                       << "; HttpOnly; Secure; SameSite=Strict";
 }
 
-}  // namespace
+}  // namespace detail
 
 const char* statusLine(int status) {
   switch (status) {
     case 200:
       return "200 OK";
+    case 201:
+      return "201 Created";
     case 202:
       return "202 Accepted";
     case 204:
@@ -130,6 +140,8 @@ const char* statusLine(int status) {
       return "429 Too Many Requests";
     case 500:
       return "500 Internal Server Error";
+    case 503:
+      return "503 Service Unavailable";
     default:
       return nullptr;
   }
@@ -303,6 +315,42 @@ std::optional<SessionInfo> Api::authenticate(std::string_view cookieHeader, uint
   return sessions_->validate(token, nowS);
 }
 
+// Routes that change sessions, accounts or settings. Returns false for the read-only routes.
+bool Api::settingsRoute(const Request& req, std::string_view path, const SessionInfo& session,
+                        Response& res) {
+  // Sessions (viewer or admin) reach these; user and device settings need admin.
+  if (path == "/api/auth/logout") {
+    if (req.method != Method::kPost) {
+      problem(res, 405, "Method not allowed");
+      return true;
+    }
+    logout(req, res);
+    return true;
+  }
+  if (path == "/api/users/me/password") {  // any role: change one's own password
+    if (req.method != Method::kPut) {
+      problem(res, 405, "Method not allowed");
+      return true;
+    }
+    changeOwnPassword(req, session, res);
+    return true;
+  }
+  const bool usersPath = path == "/api/users" || path.substr(0, 11) == "/api/users/";
+  if (usersPath || path == "/api/config") {
+    if (session.role != Role::kAdmin) {
+      problem(res, 403, "Admin role required");
+      return true;
+    }
+    if (usersPath) {
+      usersRoutes(req, path, session, res);
+    } else {
+      configRoutes(req, res);
+    }
+    return true;
+  }
+  return false;
+}
+
 void Api::handle(const Request& req, Response& res) {
   const std::string_view path = req.path.substr(0, req.path.find('?'));
   if (isStateChanging(req.method) && req.requestedWith != kCsrfHeaderValue) {
@@ -330,13 +378,7 @@ void Api::handle(const Request& req, Response& res) {
     problem(res, 401, "Sign-in required");
     return;
   }
-  // Every route below needs at least the viewer role; admin-only routes arrive with control (M4).
-  if (path == "/api/auth/logout") {
-    if (req.method != Method::kPost) {
-      problem(res, 405, "Method not allowed");
-      return;
-    }
-    logout(req, res);
+  if (settingsRoute(req, path, *session, res)) {
     return;
   }
   if (req.method != Method::kGet) {

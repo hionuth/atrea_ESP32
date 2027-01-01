@@ -1,0 +1,429 @@
+// SPDX-License-Identifier: Apache-2.0
+// Settings: own password (everyone); unit addresses and users (admin).
+import { useEffect, useState } from "preact/hooks";
+
+import { api, ApiError } from "../api";
+import { validateNewPassword, validateUnits, validateUsername } from "../setup-validation";
+import type { DeviceConfig, Me, Role, UserEntry } from "../types";
+
+const UNIT_NAMES = ["DUPLEX 280 ECV5", "DUPLEX 380 ECV5"] as const;
+const RESTART_RELOAD_MS = 15_000;
+
+function message(err: unknown): string {
+  return err instanceof ApiError ? err.message : "The controller did not answer.";
+}
+
+function Status({ error, ok }: { error: string | null; ok: string | null }) {
+  if (error)
+    return (
+      <p class="error" role="alert">
+        {error}
+      </p>
+    );
+  if (ok)
+    return (
+      <p class="ok" role="status">
+        {ok}
+      </p>
+    );
+  return null;
+}
+
+export function Settings({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
+  return (
+    <div class="detail settings">
+      <a class="back" href="#/">
+        ← Back
+      </a>
+      <h1>Settings</h1>
+      <OwnPassword me={me} />
+      {me.role === "admin" ? (
+        <>
+          <Units />
+          <Users me={me} onSignedOut={onSignedOut} />
+        </>
+      ) : (
+        <p class="muted small">Signed in as {me.username} (view only). An admin can change the other settings.</p>
+      )}
+    </div>
+  );
+}
+
+export function OwnPassword({ me }: { me: Me }) {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [ok, setOk] = useState<string | null>(null);
+
+  const submit = async (e: Event) => {
+    e.preventDefault();
+    setOk(null);
+    const problem = current === "" ? "Enter your current password." : validateNewPassword(me.username, next, confirm);
+    setError(problem);
+    if (problem) return;
+    setBusy(true);
+    try {
+      await api.changeOwnPassword(current, next);
+      setCurrent("");
+      setNext("");
+      setConfirm("");
+      setOk("Password changed. Other devices signed in as you have been signed out.");
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form class="card form" onSubmit={submit}>
+      <h2>My password</h2>
+      <p class="muted small">Signed in as {me.username}.</p>
+      {/* Lets password managers file the new password under the right account. */}
+      <input type="text" class="visually-hidden" autocomplete="username" value={me.username} readOnly tabIndex={-1} />
+      <label>
+        Current password
+        <input
+          type="password"
+          autocomplete="current-password"
+          value={current}
+          onInput={(e) => setCurrent(e.currentTarget.value)}
+        />
+      </label>
+      <label>
+        New password (at least 12 characters)
+        <input type="password" autocomplete="new-password" value={next} onInput={(e) => setNext(e.currentTarget.value)} />
+      </label>
+      <label>
+        Repeat new password
+        <input
+          type="password"
+          autocomplete="new-password"
+          value={confirm}
+          onInput={(e) => setConfirm(e.currentTarget.value)}
+        />
+      </label>
+      <Status error={error} ok={ok} />
+      <button type="submit" disabled={busy}>
+        {busy ? "Saving…" : "Change password"}
+      </button>
+    </form>
+  );
+}
+
+function Units() {
+  const [config, setConfig] = useState<DeviceConfig | null>(null);
+  const [hosts, setHosts] = useState<[string, string]>(["", ""]);
+  const [ports, setPorts] = useState<[string, string]>(["502", "502"]);
+  const [busy, setBusy] = useState(false);
+  const [restarting, setRestarting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.config().then(
+      (c) => {
+        setConfig(c);
+        setHosts([c.units[0]?.host ?? "", c.units[1]?.host ?? ""]);
+        setPorts([String(c.units[0]?.port ?? 502), String(c.units[1]?.port ?? 502)]);
+      },
+      (err: unknown) => setError(message(err)),
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!restarting) return undefined;
+    const timer = setTimeout(() => location.reload(), RESTART_RELOAD_MS);
+    return () => clearTimeout(timer);
+  }, [restarting]);
+
+  const submit = async (e: Event) => {
+    e.preventDefault();
+    const problem = validateUnits(hosts, ports);
+    setError(problem);
+    if (problem) return;
+    setBusy(true);
+    try {
+      await api.saveUnits([0, 1].map((i) => ({ host: (hosts[i] ?? "").trim(), port: Number(ports[i]) })));
+      setRestarting(true);
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (restarting) {
+    return (
+      <section class="card" role="status">
+        <h2>Ventilation units</h2>
+        <p>Saved. The controller restarts to use the new addresses; this page reloads in a few seconds.</p>
+      </section>
+    );
+  }
+
+  return (
+    <form class="card form" onSubmit={submit}>
+      <h2>Ventilation units</h2>
+      {UNIT_NAMES.map((name, idx) => {
+        const i = idx as 0 | 1;
+        return (
+          <div class="unit-fields" key={name}>
+            <label>
+              {name} address
+              <input
+                inputMode="decimal"
+                placeholder="IP address"
+                value={hosts[i]}
+                onInput={(e) => {
+                  const h: [string, string] = [...hosts];
+                  h[i] = e.currentTarget.value;
+                  setHosts(h);
+                }}
+              />
+            </label>
+            <label class="port">
+              Port
+              <input
+                inputMode="numeric"
+                value={ports[i]}
+                onInput={(e) => {
+                  const p: [string, string] = [...ports];
+                  p[i] = e.currentTarget.value;
+                  setPorts(p);
+                }}
+              />
+            </label>
+          </div>
+        );
+      })}
+      <p class="muted small">
+        Leave an address empty if you don't use that unit. Saving restarts the controller (about 10 seconds).
+      </p>
+      {config && (
+        <p class="muted small">
+          Wi-Fi: {config.wifi.ssid}. If the network changes, the controller opens its “Atrea-Setup” network 3 minutes
+          after it can't connect, so you can enter the new one.
+        </p>
+      )}
+      <Status error={error} ok={null} />
+      <button type="submit" disabled={busy || config === null}>
+        {busy ? "Saving…" : "Save and restart"}
+      </button>
+    </form>
+  );
+}
+
+function Users({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
+  const [users, setUsers] = useState<UserEntry[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [ok, setOk] = useState<string | null>(null);
+  const [resetFor, setResetFor] = useState<string | null>(null);
+
+  const load = () =>
+    api.users().then(setUsers, (err: unknown) => {
+      if (err instanceof ApiError && err.status === 401) onSignedOut();
+      else setError(message(err));
+    });
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const remove = async (name: string) => {
+    if (!confirm(`Delete the account “${name}”? They are signed out at once.`)) return;
+    setError(null);
+    setOk(null);
+    try {
+      await api.deleteUser(name);
+      setOk(`Deleted ${name}.`);
+      await load();
+    } catch (err) {
+      setError(message(err));
+    }
+  };
+
+  return (
+    <section class="card form">
+      <h2>Users</h2>
+      {users === null ? (
+        <p class="muted">Loading…</p>
+      ) : (
+        <ul class="users">
+          {users.map((u) => (
+            <li key={u.username}>
+              <div class="user-row">
+                <span>
+                  <strong>{u.username}</strong> <span class="muted small">{u.role === "admin" ? "admin" : "view only"}</span>
+                  {u.username === me.username && <span class="muted small"> (you)</span>}
+                </span>
+                {u.username !== me.username && (
+                  <span>
+                    <button
+                      type="button"
+                      class="link"
+                      onClick={() => setResetFor(resetFor === u.username ? null : u.username)}
+                    >
+                      New password
+                    </button>
+                    <button type="button" class="link danger" onClick={() => void remove(u.username)}>
+                      Delete
+                    </button>
+                  </span>
+                )}
+              </div>
+              {resetFor === u.username && (
+                <ResetPassword
+                  username={u.username}
+                  onDone={(text) => {
+                    setResetFor(null);
+                    setOk(text);
+                  }}
+                />
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <Status error={error} ok={ok} />
+      {users !== null && users.length < 4 ? (
+        <AddUser
+          onAdded={async (name) => {
+            setOk(`Added ${name}.`);
+            setError(null);
+            await load();
+          }}
+        />
+      ) : (
+        users !== null && <p class="muted small">The controller keeps at most 4 accounts.</p>
+      )}
+    </section>
+  );
+}
+
+function ResetPassword({ username, onDone }: { username: string; onDone: (text: string) => void }) {
+  const [password, setPassword] = useState("");
+  const [confirmValue, setConfirmValue] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: Event) => {
+    e.preventDefault();
+    const problem = validateNewPassword(username, password, confirmValue);
+    setError(problem);
+    if (problem) return;
+    setBusy(true);
+    try {
+      await api.resetPassword(username, password);
+      onDone(`New password set for ${username}; they are signed out everywhere.`);
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form class="subform" onSubmit={submit}>
+      <label>
+        New password for {username}
+        <input
+          type="password"
+          autocomplete="new-password"
+          value={password}
+          onInput={(e) => setPassword(e.currentTarget.value)}
+        />
+      </label>
+      <label>
+        Repeat
+        <input
+          type="password"
+          autocomplete="new-password"
+          value={confirmValue}
+          onInput={(e) => setConfirmValue(e.currentTarget.value)}
+        />
+      </label>
+      <Status error={error} ok={null} />
+      <button type="submit" disabled={busy}>
+        {busy ? "Saving…" : "Set password"}
+      </button>
+    </form>
+  );
+}
+
+function AddUser({ onAdded }: { onAdded: (name: string) => Promise<void> }) {
+  const [username, setUsername] = useState("");
+  const [role, setRole] = useState<Role>("viewer");
+  const [password, setPassword] = useState("");
+  const [confirmValue, setConfirmValue] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: Event) => {
+    e.preventDefault();
+    const name = username.trim();
+    const problem =
+      validateUsername(name) ??
+      (name === "me" ? "“me” is reserved; choose another name." : null) ??
+      validateNewPassword(name, password, confirmValue);
+    setError(problem);
+    if (problem) return;
+    setBusy(true);
+    try {
+      await api.addUser(name, password, role);
+      setUsername("");
+      setPassword("");
+      setConfirmValue("");
+      setRole("viewer");
+      await onAdded(name);
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form class="subform" onSubmit={submit}>
+      <h3>Add a user</h3>
+      <label>
+        Username
+        <input
+          autocapitalize="none"
+          autocomplete="off"
+          value={username}
+          onInput={(e) => setUsername(e.currentTarget.value)}
+        />
+      </label>
+      <label>
+        Role
+        <select value={role} onChange={(e) => setRole(e.currentTarget.value as Role)}>
+          <option value="viewer">View only</option>
+          <option value="admin">Admin (can change settings and users)</option>
+        </select>
+      </label>
+      <label>
+        Password (at least 12 characters)
+        <input
+          type="password"
+          autocomplete="new-password"
+          value={password}
+          onInput={(e) => setPassword(e.currentTarget.value)}
+        />
+      </label>
+      <label>
+        Repeat password
+        <input
+          type="password"
+          autocomplete="new-password"
+          value={confirmValue}
+          onInput={(e) => setConfirmValue(e.currentTarget.value)}
+        />
+      </label>
+      <Status error={error} ok={null} />
+      <button type="submit" disabled={busy}>
+        {busy ? "Adding…" : "Add user"}
+      </button>
+    </form>
+  );
+}

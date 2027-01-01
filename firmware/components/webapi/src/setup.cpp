@@ -184,6 +184,20 @@ SetupParse parseSetup(std::string_view json, bool accountsExist) {
   return r;
 }
 
+SetupParse parseUnitSettings(std::string_view json) {
+  cJSON* root = cJSON_ParseWithLength(json.data(), json.size());
+  if (root == nullptr) {
+    return fail(SetupProblem::kBadJson, "expected a JSON object");
+  }
+  SetupConfig config;
+  SetupParse r = parseUnits(cJSON_GetObjectItemCaseSensitive(root, "units"), config);
+  cJSON_Delete(root);
+  if (r.ok()) {
+    r.config = config;
+  }
+  return r;
+}
+
 bool SetupConfirmation::waiting(uint32_t nowS) const {
   return hasPending_ && !confirmed_ &&
          static_cast<int32_t>(nowS - submittedS_) < static_cast<int32_t>(kWindowS);

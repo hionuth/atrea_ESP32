@@ -2,6 +2,7 @@
 #include "atrea/platform/unit_task.hpp"
 
 #include <array>
+#include <atomic>
 #include <optional>
 
 #include "atrea/app/unit_monitor.hpp"
@@ -9,6 +10,7 @@
 #include "atrea/platform/wifi.hpp"
 #include "atrea/transport/modbus_tcp_client.hpp"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -25,6 +27,9 @@ struct Runtime {
   std::size_t index = 0;
   transport::ModbusTcpClient client;
   app::UnitMonitor monitor;
+  TaskHandle_t task = nullptr;
+  std::atomic<bool> stop{false};
+  std::atomic<bool> stopped{false};
 };
 
 std::array<std::optional<Runtime>, kUnitCount> g_runtime;
@@ -38,6 +43,13 @@ void run(void* arg) {
   uint32_t published = 0;
   bool wasOnline = false;
   for (;;) {
+    if (rt.stop.load()) {
+      // Closing sends a FIN, so the unit frees its only Modbus TCP connection slot now. After a
+      // reset without it, the unit keeps the dead connection and refuses ours for minutes.
+      rt.client.close();
+      rt.stopped.store(true);
+      vTaskSuspend(nullptr);
+    }
     const uint32_t waitMs = rt.monitor.step(nowMs());
     const auto& state = rt.monitor.state();
     if (rt.monitor.revision() != published) {
@@ -53,7 +65,7 @@ void run(void* arg) {
                  modbus::toString(state.link.lastError));
       }
     }
-    vTaskDelay(pdMS_TO_TICKS(waitMs > 0 ? waitMs : 1));
+    ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(waitMs > 0 ? waitMs : 1));  // stopUnitTasks wakes it
   }
 }
 
@@ -67,8 +79,32 @@ esp_err_t startUnitTask(std::size_t index, const UnitConfig& config, uint32_t sp
   ESP_LOGI(kTag, "unit %u: %s at %s:%u", static_cast<unsigned>(index + 1), config.name.data(),
            config.host.data(), config.port);
   const BaseType_t ok =
-      xTaskCreate(run, index == 0 ? "unit1" : "unit2", kStackBytes, &*slot, 5, nullptr);
+      xTaskCreate(run, index == 0 ? "unit1" : "unit2", kStackBytes, &*slot, 5, &slot->task);
   return ok == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
+}
+
+void stopUnitTasks(uint32_t timeoutMs) {
+  for (auto& slot : g_runtime) {
+    if (slot && slot->task != nullptr) {
+      slot->stop.store(true);
+      xTaskNotifyGive(slot->task);
+    }
+  }
+  // A task in the middle of a request finishes it first (bounded by the socket timeout).
+  const uint32_t deadline = nowMs() + timeoutMs;
+  for (const auto& slot : g_runtime) {
+    while (slot && slot->task != nullptr && !slot->stopped.load() &&
+           static_cast<int32_t>(deadline - nowMs()) > 0) {
+      vTaskDelay(pdMS_TO_TICKS(20));
+    }
+  }
+  vTaskDelay(pdMS_TO_TICKS(200));  // lets lwIP send the FINs before the caller resets
+}
+
+void restartDevice() {
+  ESP_LOGI(kTag, "closing the unit connections before restarting");
+  stopUnitTasks(3000);
+  esp_restart();
 }
 
 }  // namespace atrea::platform

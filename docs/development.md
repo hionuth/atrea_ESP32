@@ -41,8 +41,7 @@ entries, for example with a `sdkconfig.setuptest` that only sets the poll spacin
 (`esptool erase-region 0x9000 0x6000`).
 
 For quick development you can skip setup: a first admin account can also come from
-`sdkconfig.local` (added before flashing (used once on a
-device without accounts; only its hash is stored):
+`sdkconfig.local`. It is used once, on a device without accounts, and only its hash is stored:
 
 ```
 CONFIG_ATREA_ADMIN_USERNAME="admin"

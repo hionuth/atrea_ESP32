@@ -7,7 +7,10 @@ import {
   savedNetworkChoice,
   type SetupForm,
   toRequest,
+  validateNewPassword,
   validateSetup,
+  validateUnits,
+  validateUsername,
 } from "./setup-validation";
 
 const valid: SetupForm = {
@@ -86,5 +89,22 @@ describe("Wi-Fi fallback prefill", () => {
     const found = [{ ssid: "HomeWiFi", rssi: -50, open: false }];
     expect(savedNetworkChoice(found, "HomeWiFi", "other")).toBe("HomeWiFi");
     expect(savedNetworkChoice([], "HomeWiFi", "other")).toBe("other");
+  });
+});
+
+describe("settings validation", () => {
+  it("checks new passwords like the device does", () => {
+    expect(validateNewPassword("guest", "short", "short")).toMatch(/12 to 64/);
+    expect(validateNewPassword("guest-account", "GUEST-ACCOUNT", "GUEST-ACCOUNT")).toMatch(/differ/);
+    expect(validateNewPassword("guest", "long enough phrase", "long enough phrasE")).toMatch(/match/);
+    expect(validateNewPassword("guest", "long enough phrase", "long enough phrase")).toBeNull();
+  });
+
+  it("checks user names and unit addresses", () => {
+    expect(validateUsername("bad name")).not.toBeNull();
+    expect(validateUsername("kid.2")).toBeNull();
+    expect(validateUnits(["", ""], ["502", "502"])).toMatch(/at least one/);
+    expect(validateUnits(["192.0.2.10", ""], ["70000", "502"])).toMatch(/port/);
+    expect(validateUnits(["192.0.2.10", "unit2.lan"], ["502", "5021"])).toBeNull();
   });
 });

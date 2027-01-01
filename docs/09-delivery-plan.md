@@ -89,23 +89,23 @@ Deliverables:
   on the host, integration-tested against `rd5-sim`. **Done** (portable core and socket
   transport, end-to-end test against the simulator in CI).
 - Platform: per-unit Modbus tasks with reconnect and backoff, NVS config, SNTP, status LED,
-  factory-reset button. **Done in code** (not yet run on the device). NVS encryption moves to the
+  factory-reset button. **Done**, and running on the ATOM Lite. NVS encryption moves to the
   L2 decision in M3, because the ESP32 needs flash encryption for it.
 - HTTPS server with a self-signed certificate, authentication (users, roles, lockout, sessions),
   REST endpoints for read-only use, WebSocket updates. **Done** (snapshots rather than deltas for
   now; first admin from the dev config until the setup access point exists).
 - First-time setup via soft-AP (Wi-Fi, admin account, unit IPs). **Done:** open access point with
   button confirmation (ADR-0011).
-- PWA: sign-in, dashboard, unit detail (read-only), settings (units, users). **Sign-in,
-  dashboard and unit detail done**, with live updates. Settings come with the setup access point.
-- `docs/api/openapi.yaml`.
+- PWA: sign-in, dashboard, unit detail (read-only), settings (units, users). **Done**, with live
+  updates; settings page with own password, unit addresses and user management.
+- `docs/api/openapi.yaml`. **Done**, checked against the firmware and app routes in CI.
 
 Acceptance:
 
 - [ ] Covers F1.1–F1.7 and F4.1–F4.2.
 - [ ] **72 h soak test** on the real units: no reset, free heap stable (no downward trend),
       poll success > 99 %. Recovers by itself from unplugging a unit's network cable and from a Wi-Fi reboot.
-- [ ] Viewer/admin authorisation matrix test passes.
+- [x] Viewer/admin authorisation matrix test passes (`SettingsTest.RoleMatrix`).
 - [ ] The ESP32 issues no Modbus write function codes at all in this release (checked by a test
       against the simulator, which logs and fails on any write).
 
