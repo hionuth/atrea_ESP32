@@ -1,0 +1,107 @@
+# 06 — Web API and UI
+
+## Transport
+
+- **HTTPS only** on port 443, served by `esp_https_server`. Port 80 only redirects to HTTPS.
+- **WebSocket** at `/api/ws` over the same TLS connection, for live state deltas.
+- Certificate: generated on the device at first setup (ECDSA P-256, SAN = `atrea.local` and the
+  device's IP) or uploaded by the admin. See [07-security.md](07-security.md#transport-security)
+  for how the phone comes to trust it.
+- At most **2 concurrent TLS sessions** (RAM budget, about 40 KB each without PSRAM). Keep-alive
+  is on. The WebSocket reuses its session.
+
+## Authentication flow
+
+1. `POST /api/auth/login` `{username, password}` → `200` with a `Set-Cookie: sid=…; HttpOnly;
+   Secure; SameSite=Strict; Path=/`, and the user's role.
+2. All other `/api/*` calls need the cookie. State-changing calls (`POST/PUT/DELETE`) also need
+   the header `X-Requested-With: atrea-ui` as a CSRF defence in depth.
+3. `POST /api/auth/logout` ends the session.
+4. Sessions: 12 h idle timeout, 7 days absolute. At most 8 sessions, oldest evicted. All sessions
+   are invalidated when a password changes.
+
+## REST endpoints
+
+| Method | Path | Role | Purpose |
+|--------|------|------|---------|
+| POST | `/api/auth/login` | — | Sign in |
+| POST | `/api/auth/logout` | any | Sign out |
+| GET | `/api/me` | any | Current user and role |
+| GET | `/api/units` | viewer | Summary of both units |
+| GET | `/api/units/{id}` | viewer | Full `UnitState` |
+| GET | `/api/units/{id}/alarms` | viewer | Active alarms and warnings |
+| POST | `/api/units/{id}/power` | admin | `{value, duration_min?}` set power (phase 2) |
+| POST | `/api/units/{id}/mode` | admin | `{value}` set mode (phase 2) |
+| POST | `/api/units/{id}/control-source` | admin | `{parameter, source: manual\|schedule}` |
+| POST | `/api/units/{id}/filter-reset` | admin | Write `C10007` |
+| POST | `/api/units/{id}/alarm-reset` | admin | Write `C10005` |
+| GET/PUT | `/api/schedule` | viewer/admin | Schedule config, see [05](05-scheduling.md) (phase 3) |
+| POST | `/api/schedule/override` | admin | Timed override |
+| GET | `/api/audit` | admin | Audit log |
+| GET/PUT | `/api/config` | admin | Device config (units, time, Wi-Fi without secrets) |
+| GET | `/api/config/export` | admin | Download config (no secrets) |
+| POST | `/api/config/import` | admin | Upload config |
+| GET/POST/DELETE | `/api/users` | admin | Manage users |
+| PUT | `/api/users/me/password` | any | Change own password |
+| POST | `/api/ota` | admin | Upload signed firmware image |
+| GET | `/api/health` | viewer | Health and version |
+| GET | `/api/diag/logs` | admin | Log ring buffer |
+| GET | `/api/diag/coredump` | admin | Last core dump |
+
+- Control calls return **202** with a `job_id`. The result arrives over WebSocket
+  (`{"type":"job","id":…,"status":"ok"|"failed","reason":…}`) and at `GET /api/jobs/{id}`.
+  The firmware never blocks an HTTP request on Modbus I/O.
+- Errors use `application/problem+json` (`type`, `title`, `detail`).
+- Request bodies are capped at 8 KB (OTA excepted). JSON is parsed with a bounded parser.
+- The API is versioned as a whole with the firmware. A machine-readable description is kept in
+  `docs/api/openapi.yaml` from M2 on.
+
+## WebSocket messages
+
+```json
+{"type":"snapshot","units":[{…UnitState…},{…}]}
+{"type":"delta","unit":1,"path":"sensors.t_sup","value":19.4,"ts":1767225600}
+{"type":"link","unit":2,"online":false,"since":1767225500}
+{"type":"job","id":"j17","status":"ok"}
+{"type":"alarm","unit":1,"id":"D11122","active":true,"severity":"U"}
+```
+
+The server sends a snapshot on connect, then deltas. The client sends `{"type":"ping"}` every
+30 s, and the server drops idle sockets after 90 s.
+
+## The PWA
+
+| Aspect | Choice |
+|--------|--------|
+| Stack | TypeScript + [Preact](https://preactjs.com/) + Vite, no CSS framework (small hand-written CSS) |
+| Size budget | ≤ 150 KB gzipped total, embedded in the firmware image and served with `Content-Encoding: gzip` and long-cache hashed filenames |
+| Install | Web App Manifest, so it can be added to the home screen. Service worker for an app-shell cache, which needs a trusted HTTPS certificate on the phone |
+| Offline | Shows "device unreachable" with the last known state. No offline control |
+| Themes | Light and dark, follows the system setting |
+| Accessibility | Large touch targets, works at 320 px width |
+
+### Screens
+
+1. **Sign in**
+2. **Dashboard:** one card per unit with mode, power, the supply/outdoor/indoor temperatures,
+   season, link status and an alarm badge.
+3. **Unit detail:** all temperatures, airflow, control source per parameter, alarm list, filter
+   status. In phase 2, power slider (range from the fan-control method) and mode picker (only
+   allowed modes).
+4. **Schedule** (phase 3): mode A/B selector, season source, week editor for each season and
+   unit, overrides.
+5. **Settings:** units (name, IP), time and NTP, users, certificate, firmware update,
+   diagnostics, export/import.
+
+## First-time setup
+
+1. On first boot (or after a factory reset), the ESP32 opens a Wi-Fi access point
+   `Atrea-Setup-XXXX` protected by a random WPA2 password printed on the serial console.
+   The LED breathes blue.
+2. The setup page (HTTPS, self-signed) asks for home Wi-Fi, the admin username and password
+   (password policy enforced), and the two unit IP addresses.
+3. The device joins home Wi-Fi, turns off the access point, and shows its `atrea.local` address
+   and certificate fingerprint.
+
+> Alternative under consideration: BLE provisioning through Espressif's app. Rejected for now,
+> because it adds the BLE stack (RAM/flash) for a one-time step.

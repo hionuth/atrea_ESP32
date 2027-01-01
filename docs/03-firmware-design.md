@@ -1,0 +1,190 @@
+# 03 — Firmware design
+
+## Platform
+
+| Item | Choice |
+|------|--------|
+| SDK | ESP-IDF v5.x (latest stable LTS when implementation starts), C++17 ([ADR-0002](adr/0002-custom-firmware-esp-idf.md)) |
+| Build | `idf.py` / CMake. Pinned ESP-IDF version in CI through the official `espressif/idf` container |
+| Target | `esp32` (ESP32-PICO-D4 on the ATOM Lite) |
+| RTOS | FreeRTOS (part of ESP-IDF) |
+
+### ATOM Lite hardware used
+
+| Resource | Use |
+|----------|-----|
+| SK6812 RGB LED (GPIO27) | Status indication (see below) |
+| Button (GPIO39) | Short press: show status. 10 s hold at boot: factory reset (wipes Wi-Fi and accounts) |
+| USB-C | Power, serial console, first flash |
+
+> The GPIO numbers come from M5Stack's published pinout. They are checked during M1 bring-up.
+
+### Status LED
+
+| Colour / pattern | Meaning |
+|------------------|---------|
+| Blue, breathing | Setup mode (soft-AP active) |
+| Green, steady | Both units online, no alarms |
+| Yellow, steady | A warning (`U`) on any unit, or one unit offline |
+| Red, blinking | An alarm (`A`) on any unit, or both units offline |
+| Purple | OTA update in progress |
+
+## Source layout (planned)
+
+```
+firmware/
+  main/                    app_main, task wiring
+  components/
+    core/                  portable C++ — no ESP-IDF includes
+      modbus/              MBAP framing, PDU encode/decode, exceptions
+      rd5/                 register map, decoders, allowed-mode logic
+      model/               UnitState, freshness, change detection
+      scheduler/           weekly programs, season selection, Mode A/B logic
+      policy/              write allow-list, ranges, rate limiter
+    platform/              ESP-IDF adapters
+      net/                 Wi-Fi, mDNS, SNTP, sockets
+      storage/             NVS (encrypted), config schema and migrations
+      http/                esp_https_server, REST routes, WebSocket
+      auth/                password hashing, sessions, lockout
+      ota/                 esp_https_ota / upload handler, rollback
+      hw/                  LED, button
+  test/host/               GoogleTest suites for components/core
+web/                       PWA source (TypeScript), built and embedded into firmware
+tools/
+  rd5-sim/                 Python Modbus TCP RD5 simulator (CI + local dev)
+  rd5-probe/               Python read-only probe to check the register map on the real units
+```
+
+## Tasks
+
+| Task | Priority | Stack | Responsibility |
+|------|----------|-------|----------------|
+| `modbus_u1`, `modbus_u2` | medium | 6 KB | One per unit: keep the TCP connection, run poll batches and queued writes, enforce spacing |
+| `scheduler` | medium | 4 KB | Wake every minute (and on config or season change), work out the intended setpoints, enqueue writes (Mode A) or overrides (Mode B) |
+| `httpd` | medium | 8 KB | esp_https_server worker: REST, WebSocket, static assets |
+| `ws_push` | low | 4 KB | Send state deltas to subscribed WebSocket clients |
+| `led` | low | 2 KB | LED patterns from the aggregate health |
+| system | — | — | Wi-Fi and event loop, SNTP, task watchdog |
+
+Tasks talk through FreeRTOS queues and a mutex-protected state model. There are no shared mutable
+globals outside the model. The stack sizes are starting estimates, tuned with
+`uxTaskGetStackHighWaterMark` during M2.
+
+## Modbus client and poll planner
+
+- **One persistent TCP connection per unit.** Connect timeout 3 s, response timeout 2 s.
+  On failure, reconnect with exponential backoff (1 s up to 60 s, with jitter).
+- **Transaction IDs** rise per connection. A response that doesn't match the request's
+  transaction ID or function code is discarded, and the connection is reset.
+- **Spacing rule:** the planner keeps **≥ 5 s between batches** to the same unit (Atrea RD5
+  requirement for multi-register requests). Both units are polled in parallel, because the rule
+  applies to each unit.
+- **Poll groups** (register lists in [04-modbus-interface.md](04-modbus-interface.md#poll-groups)):
+
+  | Group | Content | Interval |
+  |-------|---------|----------|
+  | G1 | Control sources and values in effect (H10700–H10707) | 20 s |
+  | G2 | Temperatures (I10211–I10215) | 20 s |
+  | G3 | Season, averaged T-ODA, airflow, fan outputs (3 batches) | 90 s |
+  | G4 | Alarms and warnings (D11100–D11184, in two batches) | 60 s |
+  | G5 | Configuration (H10510, H10501, H10503, H10507, H10515, H11700, C10508, C10509, H11800), unit clock | at connect + every 6 h |
+
+  The planner is a slot scheduler: one batch per slot, slots ≥ 5 s apart, so at most 12 batches
+  a minute per unit. The groups above use about 10, leaving room for writes. A pending write
+  takes the next free slot ahead of polling.
+- **Write jobs** go through the write policy (below), then run as *write, then (if needed)
+  control-source write, then read-back* in separate slots. A job has a 30 s deadline, after which
+  it is reported as failed.
+
+## Write policy (unit-safety layer)
+
+All writes, whether from the API or the scheduler, pass through one `WritePolicy`:
+
+1. **Allow-list.** Only these may be written: `H10700–H10703`, `H10708–H10711`, `C10005`,
+   `C10007`. Anything else is rejected in code. Service parameters are never written
+   ([ADR-0006](adr/0006-write-allow-list.md)).
+2. **Range validation** depends on the unit configuration read in G5. For example, power 12–100
+   (or 0 = off) when `H10510 = 0`. Modes are checked against the mode-availability table.
+3. **No-op suppression.** Skip the write if the value in effect already equals the target.
+4. **Rate limiting.** At most 1 write per register every 10 s, and a daily budget per unit
+   (default 500 writes, configurable). Going over the budget blocks writes and raises a warning.
+5. **Read-back.** A write only counts as successful once the "in effect" register shows the new
+   value.
+
+## State model
+
+```text
+UnitState {
+  id, name, ip
+  link:        { online, last_ok_ts, consecutive_failures, last_error }
+  config:      { fan_control_method, orientation, heater, cooler, temp_control, circ_damper, vav, bypass_fitted }
+  control:     { source[power|mode|temp|zone] (Manual|Schedule|Temporary),
+                 power, mode, temperature, zone }            // "in effect" values H10704–H10707
+  sensors:     { t_oda, t_sup, t_eta, t_eha, t_ida, t_oda_avg }  // °C, null if not connected
+  airflow:     { sup_req, eta_req, sup_act, eta_act }        // m³/h, null if not supported
+  outputs:     { m1_v, m2_v }
+  season:      Heating | NonHeating
+  alarms:      set<AlarmId>  // with severity A / U
+  clock:       unit date/time
+  freshness:   per group timestamp
+}
+```
+
+- Each field has a timestamp. The UI greys out values older than 3 × their poll interval.
+- Change detection produces small deltas for WebSocket clients.
+
+## Storage (NVS)
+
+| Namespace | Content | Encrypted |
+|-----------|---------|-----------|
+| `wifi` | SSID, passphrase | yes |
+| `auth` | users (name, role, PBKDF2 hash, salt, iterations), session signing key | yes |
+| `tls` | device private key and certificate | yes |
+| `units` | name, IP, port, unit id for each unit | yes (whole NVS) |
+| `sched` | mode A/B setting, weekly programmes, season source | yes |
+| `audit` | ring of the last ~200 control events | yes |
+
+NVS encryption uses the ESP-IDF NVS encryption scheme (HMAC- or flash-encryption-based,
+depending on the hardening level chosen in [07-security.md](07-security.md)). The config has a
+`schema_version` with forward migrations.
+
+## Partition table (4 MB)
+
+| Name | Type | Size | Notes |
+|------|------|------|-------|
+| nvs | data/nvs | 24 KB | configuration |
+| nvs_keys | data/nvs_keys | 4 KB | NVS encryption keys |
+| otadata | data/ota | 8 KB | |
+| phy_init | data/phy | 4 KB | |
+| ota_0 | app | 1.75 MB | firmware + embedded web assets |
+| ota_1 | app | 1.75 MB | |
+| coredump | data/coredump | 64 KB | post-mortem crash analysis |
+
+Sizes are final once the first build gives real numbers. The web bundle target is ≤ 150 KB gzipped.
+
+## OTA and recovery
+
+- Upload a signed image through the web UI (admin only). The image is verified before the boot
+  partition is switched ([07-security.md](07-security.md#firmware-integrity)).
+- **Rollback:** the new image has to mark itself valid after a self-test (Wi-Fi up, HTTP server
+  up, core tasks alive for 60 s). Otherwise the bootloader rolls back on the next reset.
+- **Anti-rollback** (optional, eFuse-based) is covered in the security hardening levels.
+- **Factory reset** via the button wipes the `wifi`, `auth`, `tls` and `sched` namespaces. It
+  keeps the firmware.
+
+## Time
+
+- SNTP with two configurable servers (defaults `pool.ntp.org`, the router), and a POSIX TZ
+  string (default `CET-1CEST,M3.5.0,M10.5.0/3`, configurable).
+- If the clock hasn't synced since boot, Mode A keeps the last known setpoints and raises a
+  warning. It never acts on a wrong clock.
+- The unit clock (`I0x0004–0x0009`) is shown in the UI, and drift from ESP32 time is flagged.
+  This matters for Mode B, where the unit's own clock drives the schedule.
+
+## Logging and diagnostics
+
+- In-RAM ring buffer of the last ~300 log lines, available to admins at `/api/diag/logs`.
+- Audit log of control actions (user, unit, register, old → new, result) in NVS.
+- `/api/health`: uptime, free heap, minimum free heap, task high-water marks, Wi-Fi RSSI,
+  link state per unit, firmware version and build hash.
+- A core dump to flash on panic, downloadable from diagnostics.
