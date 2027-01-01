@@ -19,3 +19,9 @@ All notable changes are recorded here. The format follows
   with reconnect backoff, SNTP, status LED (SK6812), factory-reset button, one polling task per
   unit. The firmware polls both units and shows their health on the LED. Still monitoring-only:
   CI fails if any Modbus write code is linked into the image.
+- First run on the ATOM Lite (see docs/research/device-bringup.md).
+
+### Fixed
+
+- A unit's failure reason is now reported even before its first successful poll.
+- Modbus transport timeouts use the monotonic clock directly (immune to SNTP time changes).

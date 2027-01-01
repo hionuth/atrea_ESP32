@@ -52,8 +52,12 @@ void checkFactoryReset() {
 void logUnit(std::size_t i, const platform::UnitSnapshot& u) {
   const auto& s = u.state;
   if (!s.link.online) {
-    ESP_LOGW(kTag, "unit %u: offline (%s)", static_cast<unsigned>(i + 1),
-             modbus::toString(s.link.lastError));
+    if (s.link.lastError == modbus::Error::kNone) {
+      ESP_LOGI(kTag, "unit %u: connecting", static_cast<unsigned>(i + 1));
+    } else {
+      ESP_LOGW(kTag, "unit %u: offline (%s)", static_cast<unsigned>(i + 1),
+               modbus::toString(s.link.lastError));
+    }
     return;
   }
   auto temp = [&s](model::Sensor sensor) {

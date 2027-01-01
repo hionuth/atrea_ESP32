@@ -57,7 +57,9 @@ These are the simulator's guesses where the real behaviour is unknown. Each link
 in [docs/10-open-questions.md](../../docs/10-open-questions.md):
 
 - Fan control method `H10510 = 0` (direct speed), and power as plain 0–100 (Q2).
-- A second connection is refused (Q3).
+- A second connection is refused (Q3). A connection silent for `--idle-timeout` seconds (default
+  300) is dropped. This matters after an ESP32 reset, which leaves a half-open connection behind
+  (Q16).
 - Single-register requests are exempt from the 5 s rule, and a violation is answered with
   exception 06 only in strict mode (Q4).
 - No airflow measurement on the ECV5 units: `I11600–I11603` read 0 (Q5).

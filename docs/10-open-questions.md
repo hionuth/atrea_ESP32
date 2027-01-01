@@ -9,7 +9,7 @@
 | Q3 | Does RD5 really accept only one Modbus TCP connection? What happens to a second client (refused, or kicks the first)? | Probe with two clients | M1 |
 | Q4 | Does the 5 s rule apply to single-register requests too? | Timed probe runs | M1 |
 | Q5 | Which register shows bypass damper state (`H10205` "SB" candidate, `C10205`/`C10207`)? Do our units report airflow (`I11600–I11603`)? | Probe while forcing bypass from the Atrea web UI | M1 |
-| Q6 | ATOM Lite ESP32 chip revision: is it ≥ v3.0, so Secure Boot V2 is possible? | `esptool.py chip_id` / boot log | M1 |
+| ~~Q6~~ | ~~ATOM Lite chip revision ≥ v3.0?~~ **Answered: ESP32-PICO-D4 revision v1.1**, so Secure Boot V2 isn't possible on this unit (see [07](07-security.md#firmware-integrity)) | — | — |
 | Q7 | Sentinel values for disconnected sensors on our units (126.0 / 127.0 °C?) | Probe | M1 |
 | ~~Q8~~ | ~~Public or private repository?~~ **Resolved: public** ([ADR-0009](adr/0009-license-and-visibility.md)) | — | — |
 | ~~Q9~~ | ~~Project license?~~ **Resolved: Apache-2.0** ([ADR-0009](adr/0009-license-and-visibility.md)) | — | — |
@@ -18,6 +18,7 @@
 | Q12 | Does writing `H10708` and the source registers wear the unit's non-volatile memory? Atrea documents no limit | Ask Atrea support. Until then the write budget applies | M4 |
 | Q13 | Meaning of `C10509` (needed for mode 3 availability) | Probe and Atrea full table | M4 |
 | Q14 | How does the unit answer reads of undocumented addresses, invalid values and writes outside the "normal control" set (exception codes, or silent acceptance)? | Probe reads in M1. Invalid writes only in M4, on registers from the allow-list | M1/M4 |
+| Q16 | After an ESP32 reset, the old TCP connection is left half-open on the unit. How long until the RD5 drops it and accepts a new client (idle timeout, TCP keepalive)? Found on the device against the simulator, where it blocked reconnects for 5 minutes | Reset the ESP32 while polling a real unit and time the reconnect | M1 |
 | Q15 | At which averaged outdoor temperature does automatic season switching (`H11401 = 2/3`) change season? | Unit web UI settings | M5 |
 
 ## Risks
@@ -33,4 +34,5 @@
 | R7 | Phone doesn't trust the self-signed certificate, so no PWA install or service worker | High | Low | Local CA tool and guide. Works without a service worker anyway |
 | R8 | Other LAN devices can control the units directly via Modbus (no auth in the protocol) | Medium | Medium | Recommended firewall or VLAN rule ([07](07-security.md#residual-risk-modbus-itself)) |
 | R9 | Spike S2 relies on an undocumented, possibly deprecated web interface | High | Low | Time-boxed spike with a go/no-go ADR. B1 works regardless |
+| R11 | A half-open connection after an ESP32 reset blocks the single Modbus slot until the RD5 times it out (Q16) | High | Medium | Monitor keeps retrying with backoff (max 60 s) and recovers by itself. If the RD5 timeout turns out long, power-cycle the unit's network or add a short delay before first connect |
 | R10 | Losing the firmware signing key | Low | Medium (L1) / High (L2) | Offline backup of the key in two places. Documented recovery |

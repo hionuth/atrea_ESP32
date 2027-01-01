@@ -101,8 +101,9 @@ it. Recommended network measures (documented, not enforced by us):
 > accepted L1 risk: password hashes are still salted PBKDF2, and the Wi-Fi password is what the
 > house already shares with its devices.
 
-- Secure Boot V2 needs ESP32 silicon revision v3.0 or later. The ATOM Lite's chip revision is
-  read in M1 before L2 is considered ([open question Q6](10-open-questions.md)).
+- Secure Boot V2 needs ESP32 silicon revision v3.0 or later. **This ATOM Lite is revision v1.1**
+  (read on 2027-01-01), so L2 on this unit could only use the older Secure Boot V1. The M3
+  decision has to weigh: Secure Boot V1 plus flash encryption, L1 only, or a newer board.
 - **Signing keys are not stored in GitHub.** CI builds and tests unsigned images. Release images
   are signed locally (`espsecure.py`) with a key kept offline (password manager or hardware
   token). A lost key means USB reflashing at L1, or no more updates at L2.
