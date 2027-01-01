@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Client-side checks for the setup form: quick feedback only; the device validates again.
-import type { SetupRequest } from "./types";
+import type { SetupRequest, SetupSaved, WifiNetwork } from "./types";
 
 export interface SetupForm {
   ssid: string;
@@ -45,4 +45,16 @@ export function toRequest(f: SetupForm): SetupRequest {
     admin: { username: f.username.trim(), password: f.password },
     units: [0, 1].map((i) => ({ host: (f.hosts[i] ?? "").trim(), port: Number(f.ports[i]) })),
   };
+}
+
+/** The fallback form starts from the saved network and unit addresses; passwords stay empty. */
+export function prefillFromSaved(form: SetupForm, saved: SetupSaved): SetupForm {
+  const host = (i: number) => saved.units[i]?.host ?? "";
+  const port = (i: number) => String(saved.units[i]?.port ?? 502);
+  return { ...form, ssid: saved.wifi.ssid, hosts: [host(0), host(1)], ports: [port(0), port(1)] };
+}
+
+/** Which network-list entry shows the saved network: itself if a scan found it, else "other". */
+export function savedNetworkChoice(networks: WifiNetwork[], ssid: string, other: string): string {
+  return networks.some((n) => n.ssid === ssid) ? ssid : other;
 }

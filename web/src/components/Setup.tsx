@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 
 import { api, ApiError } from "../api";
-import { type SetupForm, toRequest, validateSetup } from "../setup-validation";
-import type { SetupConfirmation, WifiNetwork } from "../types";
+import {
+  prefillFromSaved,
+  savedNetworkChoice,
+  type SetupForm,
+  toRequest,
+  validateSetup,
+} from "../setup-validation";
+import type { SetupConfirmation, SetupSaved, WifiNetwork } from "../types";
 
 const OTHER = "__other__";
 
@@ -61,6 +67,28 @@ export function Setup({ accountsExist = false }: { accountsExist?: boolean }) {
   useEffect(() => {
     void scan();
   }, []);
+
+  // Wi-Fi fallback: start from the saved network and unit addresses, so only what's wrong needs
+  // retyping. Passwords and the admin user name are never sent back.
+  const [saved, setSaved] = useState<SetupSaved | null>(null);
+  useEffect(() => {
+    if (!accountsExist) return;
+    api
+      .setupSaved()
+      .then((s) => {
+        setSaved(s);
+        setForm((f) => prefillFromSaved(f, s));
+      })
+      .catch(() => undefined);
+  }, [accountsExist]);
+  // Select the saved network once it shows up in a scan; otherwise offer it as "Other network".
+  const savedChoiceMade = useRef(false);
+  useEffect(() => {
+    if (savedChoiceMade.current || !saved?.wifi.ssid || networks === null) return;
+    savedChoiceMade.current = true;
+    if (choice !== "") return; // the user already picked something
+    setChoice(savedNetworkChoice(networks, saved.wifi.ssid, OTHER));
+  }, [saved, networks, choice]);
 
   const set = <K extends keyof SetupForm>(key: K, value: SetupForm[K]) => setForm({ ...form, [key]: value });
   const setHost = (i: 0 | 1, value: string) => {
@@ -140,7 +168,7 @@ export function Setup({ accountsExist = false }: { accountsExist?: boolean }) {
         <h1>{accountsExist ? "Reconnect Atrea" : "Set up Atrea"}</h1>
         <p class="muted">
           {accountsExist
-            ? "The controller couldn't join its Wi-Fi network. Check the Wi-Fi settings and the unit addresses."
+            ? "The controller couldn't join its Wi-Fi network. Check the network and enter its password again."
             : "Connect the controller to your home network and create the admin account."}
         </p>
 
@@ -155,7 +183,9 @@ export function Setup({ accountsExist = false }: { accountsExist?: boolean }) {
               set("ssid", value === OTHER ? "" : value);
             }}
           >
-            <option value="">{networks === null ? "Scanning…" : "Choose a network"}</option>
+            <option value="">
+              {networks === null ? "Scanning…" : networks.length === 0 ? "No networks found" : "Choose a network"}
+            </option>
             {(networks ?? []).map((n) => (
               <option key={n.ssid} value={n.ssid} disabled={n.open}>
                 {n.ssid} ({n.rssi} dBm){n.open ? " – open networks are not supported" : ""}

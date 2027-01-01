@@ -96,6 +96,8 @@ class SetupHandler {
   virtual bool submit(const SetupConfig& config, uint32_t& remainingS) = 0;
   /// State of the pending submission, for the page to follow.
   [[nodiscard]] virtual SetupConfirmation::Status confirmation() = 0;
+  /// The stored Wi-Fi network and unit addresses (Wi-Fi fallback only).
+  [[nodiscard]] virtual SetupSaved saved() = 0;
 };
 
 inline constexpr std::string_view kSessionCookie = "sid";

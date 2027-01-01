@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from "vitest";
 
-import { keepsAccounts, type SetupForm, toRequest, validateSetup } from "./setup-validation";
+import {
+  keepsAccounts,
+  prefillFromSaved,
+  savedNetworkChoice,
+  type SetupForm,
+  toRequest,
+  validateSetup,
+} from "./setup-validation";
 
 const valid: SetupForm = {
   ssid: "HomeWiFi",
@@ -58,5 +65,26 @@ describe("toRequest", () => {
         { host: "192.0.2.11", port: 5021 },
       ],
     });
+  });
+});
+
+describe("Wi-Fi fallback prefill", () => {
+  const empty: SetupForm = { ...valid, ssid: "", wifiPassword: "", username: "", password: "", confirm: "" };
+  const saved = { wifi: { ssid: "HomeWiFi" }, units: [{ host: "192.0.2.10", port: 5020 }, { host: "", port: 502 }] };
+
+  it("fills the network and units but never a password or user name", () => {
+    const form = prefillFromSaved(empty, saved);
+    expect(form.ssid).toBe("HomeWiFi");
+    expect(form.hosts).toEqual(["192.0.2.10", ""]);
+    expect(form.ports).toEqual(["5020", "502"]);
+    expect(form.wifiPassword).toBe("");
+    expect(form.username).toBe("");
+    expect(form.password).toBe("");
+  });
+
+  it("selects the saved network when a scan finds it, else offers it as another network", () => {
+    const found = [{ ssid: "HomeWiFi", rssi: -50, open: false }];
+    expect(savedNetworkChoice(found, "HomeWiFi", "other")).toBe("HomeWiFi");
+    expect(savedNetworkChoice([], "HomeWiFi", "other")).toBe("other");
   });
 });

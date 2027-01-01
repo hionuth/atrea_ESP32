@@ -42,6 +42,10 @@ All notable changes are recorded here. The format follows
 - Found in the first setup on the device: the "waiting for the button" response (202) was sent as
   "500 Internal Server Error", so the page showed an error instead of the countdown. Status lines
   now come from the tested API, and unknown statuses are logged instead of becoming 500.
+- Found in the Wi-Fi fallback test on the device: the network list was empty, because a scan
+  can't run while the station is busy retrying. The scan now pauses the retries, waits for the
+  station to settle, and logs a failure. The "Reconnect Atrea" form now starts from the saved
+  network and unit addresses instead of empty fields.
 
 - Found on the device: main-task stack overflow during certificate generation; PBKDF2 cost
   tuned (20,000 iterations took 3.1 s, now 4,000); factory reset now also wipes accounts and the
