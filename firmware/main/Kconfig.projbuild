@@ -51,4 +51,20 @@ menu "Atrea controller (development defaults)"
         string "POSIX time zone"
         default "EET-2EEST,M3.5.0/3,M10.5.0/4"
 
+    config ATREA_ADMIN_USERNAME
+        string "First admin username (created once if no account exists)"
+        default "admin"
+
+    config ATREA_ADMIN_PASSWORD
+        string "First admin password (development only; at least 12 characters)"
+        default ""
+        help
+            Used once, when the device has no accounts, to create the admin. Only its salted
+            PBKDF2 hash is stored. Leave empty in committed files; set it in sdkconfig.local.
+
+    config ATREA_PBKDF2_ITERATIONS
+        int "PBKDF2-SHA256 iterations for new password hashes"
+        range 1000 200000
+        default 20000
+
 endmenu

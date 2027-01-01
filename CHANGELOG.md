@@ -20,6 +20,11 @@ All notable changes are recorded here. The format follows
   unit. The firmware polls both units and shows their health on the LED. Still monitoring-only:
   CI fails if any Modbus write code is linked into the image.
 - First run on the ATOM Lite (see docs/research/device-bringup.md).
+- HTTPS web server (M2): device-generated ECDSA P-256 certificate, HTTP→HTTPS redirect,
+  `atrea.local` (mDNS), sign-in with PBKDF2-SHA256 password hashes, sessions, per-address and
+  global brute-force protection, CSRF header check, security headers, read-only REST API
+  (`/api/me`, `/api/units`, `/api/units/{id}`, `/api/health`) and an authenticated WebSocket that
+  pushes unit snapshots.
 
 ### Fixed
 

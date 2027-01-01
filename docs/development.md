@@ -35,6 +35,22 @@ CONFIG_ATREA_UNIT2_HOST="192.0.2.11"
 idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.local" build
 ```
 
+Sign-in needs a first admin account. Add it to `sdkconfig.local` before flashing (used once on a
+device without accounts; only its hash is stored):
+
+```
+CONFIG_ATREA_ADMIN_USERNAME="admin"
+CONFIG_ATREA_ADMIN_PASSWORD="at least 12 characters"
+```
+
+Trying the API from the Mac (`-k` because the certificate is self-signed):
+
+```bash
+curl -k -c /tmp/atrea.jar -H 'X-Requested-With: atrea-ui' -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"…"}' https://atrea.local/api/auth/login
+curl -k -b /tmp/atrea.jar https://atrea.local/api/units
+```
+
 To run the firmware against the simulator instead of the real units, start
 `rd5-sim --host 0.0.0.0 --min-batch-interval 0.2` on your Mac, set both unit hosts to the Mac's IP
 and ports 5020/5021, and set `CONFIG_ATREA_POLL_SPACING_MS=200`.

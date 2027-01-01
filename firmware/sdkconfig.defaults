@@ -19,3 +19,13 @@ CONFIG_COMPILER_OPTIMIZATION_SIZE=y
 
 # Signed images, NVS encryption, Secure Boot V2 and flash encryption are enabled
 # in later milestones (M2/M3) once keys and the chip revision are settled.
+
+# Web server (HTTPS + WebSocket), see docs/06-web-api-and-ui.md
+CONFIG_ESP_HTTPS_SERVER_ENABLE=y
+CONFIG_HTTPD_WS_SUPPORT=y
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
+CONFIG_HTTPD_MAX_URI_LEN=256
+# TLS memory: allocate record buffers only while needed (no PSRAM on the ATOM Lite)
+CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
+CONFIG_MBEDTLS_DYNAMIC_FREE_CONFIG_DATA=y
+CONFIG_LWIP_MAX_SOCKETS=16

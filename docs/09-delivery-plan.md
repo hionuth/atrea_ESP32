@@ -92,7 +92,8 @@ Deliverables:
   factory-reset button. **Done in code** (not yet run on the device). NVS encryption moves to the
   L2 decision in M3, because the ESP32 needs flash encryption for it.
 - HTTPS server with a self-signed certificate, authentication (users, roles, lockout, sessions),
-  REST endpoints for read-only use, WebSocket deltas.
+  REST endpoints for read-only use, WebSocket updates. **Done** (snapshots rather than deltas for
+  now; first admin from the dev config until the setup access point exists).
 - First-time setup via soft-AP (Wi-Fi, admin account, unit IPs).
 - PWA: sign-in, dashboard, unit detail (read-only), settings (units, users).
 - `docs/api/openapi.yaml`.

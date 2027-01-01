@@ -59,7 +59,8 @@ it. Recommended network measures (documented, not enforced by us):
 | Item | Design |
 |------|--------|
 | Accounts | Local users stored on the device. Roles `admin` and `viewer`. At least one admin |
-| Password storage | PBKDF2-HMAC-SHA256 (mbedTLS, hardware-accelerated SHA), per-user 16-byte random salt, iterations tuned to about 0.5 s on the device (expected 30k–60k, set in M2), stored in encrypted NVS |
+| Password storage | PBKDF2-HMAC-SHA256 (mbedTLS HMAC, hardware-accelerated SHA), per-user 16-byte random salt, 20,000 iterations by default (`CONFIG_ATREA_PBKDF2_ITERATIONS`; the time taken is logged, to be tuned to about 0.5 s on the device). Stored in NVS (encrypted from L2, [ADR-0010](adr/0010-nvs-encryption-with-flash-encryption.md)). Unknown usernames are checked against a dummy hash of the same cost, so timing doesn't reveal which accounts exist |
+| First account | Until the setup access point exists, the first admin is created once from `CONFIG_ATREA_ADMIN_PASSWORD` in the git-ignored `sdkconfig.local`. Only its hash is stored. Note that the plaintext stays in that local build's firmware image, so this is for development only |
 | Password policy | At least 12 characters, checked against an embedded list of common passwords, not equal to the username |
 | Brute-force protection | After 5 failures per source IP, exponential backoff (up to 15 min). Also a global limit of 20 failures in 10 min. Lockouts go into the audit log |
 | Sessions | 256-bit random token from the hardware RNG, kept only in RAM (hashed). Cookie `HttpOnly; Secure; SameSite=Strict`. Idle 12 h, absolute 7 days. All cleared on password change or reboot |
