@@ -48,6 +48,47 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }
 
+/** Result of a firmware upload: the controller restarts into `version` a few seconds later. */
+export interface FirmwareUploaded {
+  version: string;
+  restart_in_s: number;
+}
+
+/**
+ * Uploads a signed firmware image. XMLHttpRequest rather than fetch, because only it reports
+ * upload progress; same-origin, with the session cookie and the CSRF header like `request`.
+ */
+export function uploadFirmware(
+  file: Blob,
+  allowDowngrade: boolean,
+  onProgress: (fraction: number) => void,
+): Promise<FirmwareUploaded> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `/api/ota${allowDowngrade ? "?allow_downgrade=1" : ""}`);
+    xhr.setRequestHeader("X-Requested-With", "atrea-ui");
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) onProgress(e.loaded / e.total);
+    };
+    xhr.onload = () => {
+      let body: { title?: string; detail?: string } & Partial<FirmwareUploaded> = {};
+      try {
+        body = JSON.parse(xhr.responseText) as typeof body;
+      } catch {
+        // not JSON
+      }
+      if (xhr.status === 200 && typeof body.version === "string") {
+        resolve({ version: body.version, restart_in_s: body.restart_in_s ?? 3 });
+      } else {
+        reject(new ApiError(xhr.status, body.detail ?? body.title ?? `HTTP ${xhr.status}`));
+      }
+    };
+    xhr.onerror = () => reject(new ApiError(0, "The upload was interrupted."));
+    xhr.send(file);
+  });
+}
+
 export const api = {
   login: (username: string, password: string) =>
     request<Me>("POST", "/api/auth/login", { username, password }),

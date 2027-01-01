@@ -172,10 +172,13 @@ Sizes are final once the first build gives real numbers. The web bundle target i
 
 ## OTA and recovery
 
-- Upload a signed image through the web UI (admin only). The image is verified before the boot
-  partition is switched ([07-security.md](07-security.md#firmware-integrity)).
-- **Rollback:** the new image has to mark itself valid after a self-test (Wi-Fi up, HTTP server
-  up, core tasks alive for 60 s). Otherwise the bootloader rolls back on the next reset.
+- Upload a signed image through the web UI (admin only, `POST /api/ota`). The header is checked
+  before writing, the signature before the boot partition is switched
+  ([ADR-0012](adr/0012-signed-ota-without-secure-boot.md)). Before restarting, the unit tasks
+  close their Modbus connections, as for every restart the firmware decides on.
+- **Rollback:** the new image marks itself valid after a self-test (home Wi-Fi and HTTPS server
+  up for 60 s in a row). If it crashes first, the bootloader rolls back on the next reset; if it
+  isn't valid 5 minutes after boot, it rolls back itself. The LED is purple during an upload.
 - **Anti-rollback** (optional, eFuse-based) is covered in the security hardening levels.
 - **Factory reset** via the button wipes the `wifi`, `auth`, `tls` and `sched` namespaces. It
   keeps the firmware.

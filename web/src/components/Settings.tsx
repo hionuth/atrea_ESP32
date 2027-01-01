@@ -2,7 +2,7 @@
 // Settings: own password (everyone); unit addresses and users (admin).
 import { useEffect, useState } from "preact/hooks";
 
-import { api, ApiError } from "../api";
+import { api, ApiError, uploadFirmware } from "../api";
 import { validateNewPassword, validateUnits, validateUsername } from "../setup-validation";
 import type { DeviceConfig, Me, Role, UserEntry } from "../types";
 
@@ -41,6 +41,7 @@ export function Settings({ me, onSignedOut }: { me: Me; onSignedOut: () => void 
         <>
           <Units />
           <Users me={me} onSignedOut={onSignedOut} />
+          <Firmware />
         </>
       ) : (
         <p class="muted small">Signed in as {me.username} (view only). An admin can change the other settings.</p>
@@ -423,6 +424,115 @@ function AddUser({ onAdded }: { onAdded: (name: string) => Promise<void> }) {
       <Status error={error} ok={null} />
       <button type="submit" disabled={busy}>
         {busy ? "Adding…" : "Add user"}
+      </button>
+    </form>
+  );
+}
+
+const MAX_IMAGE_BYTES = 0x1c0000; // one OTA slot
+const IMAGE_MAGIC = 0xe9;
+
+/** Quick checks before a 1 MB upload; the controller checks everything again. */
+export async function precheckImage(file: Blob): Promise<string | null> {
+  if (file.size > MAX_IMAGE_BYTES) return "This file is too large to be firmware for the controller.";
+  const first = new Uint8Array(await file.slice(0, 1).arrayBuffer());
+  if (first[0] !== IMAGE_MAGIC) return "This file is not a firmware image (choose the signed .bin file).";
+  return null;
+}
+
+function Firmware() {
+  const [current, setCurrent] = useState<string | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [allowOlder, setAllowOlder] = useState(false);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [installed, setInstalled] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.health().then(
+      (h) => setCurrent(h.firmware),
+      () => setCurrent(null),
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!installed) return undefined;
+    const timer = setTimeout(() => location.reload(), RESTART_RELOAD_MS + 5_000);
+    return () => clearTimeout(timer);
+  }, [installed]);
+
+  const submit = async (e: Event) => {
+    e.preventDefault();
+    setError(null);
+    if (!file) {
+      setError("Choose the signed firmware file first.");
+      return;
+    }
+    const problem = await precheckImage(file);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    setProgress(0);
+    try {
+      const result = await uploadFirmware(file, allowOlder, setProgress);
+      setInstalled(result.version);
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setProgress(null);
+    }
+  };
+
+  if (installed) {
+    return (
+      <section class="card" role="status">
+        <h2>Firmware</h2>
+        <p>
+          Firmware {installed} is installed and the controller is restarting. This page reloads in about 20 seconds;
+          sign in again then.
+        </p>
+        <p class="muted small">
+          The new firmware checks itself during its first minute. If it doesn't start properly, the controller goes back
+          to {current ?? "the previous version"} by itself within 5 minutes.
+        </p>
+      </section>
+    );
+  }
+
+  const uploading = progress !== null;
+  return (
+    <form class="card form" onSubmit={submit}>
+      <h2>Firmware</h2>
+      <p class="muted small">
+        Running version {current ?? "…"}. Only images signed with this controller's key are accepted.
+      </p>
+      <label>
+        Signed firmware file (.bin)
+        <input
+          type="file"
+          accept=".bin,application/octet-stream"
+          disabled={uploading}
+          onChange={(e) => setFile(e.currentTarget.files?.[0] ?? null)}
+        />
+      </label>
+      <label class="check">
+        <input
+          type="checkbox"
+          checked={allowOlder}
+          disabled={uploading}
+          onChange={(e) => setAllowOlder(e.currentTarget.checked)}
+        />
+        Allow an older version
+      </label>
+      {uploading && (
+        <p class="muted small">
+          <progress max={1} value={progress} /> {progress < 1 ? `Uploading ${Math.round(progress * 100)} %` : "Checking the signature…"}
+        </p>
+      )}
+      <Status error={error} ok={null} />
+      <button type="submit" disabled={uploading}>
+        {uploading ? "Installing…" : "Install"}
       </button>
     </form>
   );

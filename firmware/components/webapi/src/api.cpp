@@ -316,6 +316,31 @@ std::optional<SessionInfo> Api::authenticate(std::string_view cookieHeader, uint
 }
 
 // Routes that change sessions, accounts or settings. Returns false for the read-only routes.
+bool Api::authorizeUpload(const Request& req, Response& res) {
+  if (req.requestedWith != kCsrfHeaderValue) {
+    problem(res, 403, "Missing X-Requested-With header");
+    return false;
+  }
+  if (inSetupMode()) {
+    problem(res, 409, "Setup required", "Complete the setup first.");
+    return false;
+  }
+  const auto session = authenticate(req.cookieHeader, req.nowS);
+  if (!session) {
+    problem(res, 401, "Sign-in required");
+    return false;
+  }
+  if (session->role != Role::kAdmin) {
+    problem(res, 403, "Admin role required");
+    return false;
+  }
+  return true;
+}
+
+void problemResponse(Response& res, int status, std::string_view title, std::string_view detail) {
+  problem(res, status, title, detail);
+}
+
 bool Api::settingsRoute(const Request& req, std::string_view path, const SessionInfo& session,
                         Response& res) {
   // Sessions (viewer or admin) reach these; user and device settings need admin.

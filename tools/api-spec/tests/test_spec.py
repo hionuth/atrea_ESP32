@@ -10,11 +10,14 @@ from openapi_spec_validator import validate
 
 ROOT = Path(__file__).resolve().parents[3]
 SPEC = ROOT / "docs" / "api" / "openapi.yaml"
-FIRMWARE = ROOT / "firmware" / "components" / "webapi" / "src"
+FIRMWARE = [
+    ROOT / "firmware" / "components" / "webapi" / "src",  # the REST API
+    ROOT / "firmware" / "components" / "platform" / "src",  # routes the server handles itself
+]
 WEB_CLIENT = ROOT / "web" / "src" / "api.ts"
 
 # Literal "/api/..." strings in C++ that are prefixes for matching, not routes.
-PREFIXES = {"/api/units/", "/api/users/", "/api/setup/"}
+PREFIXES = {"/api/units/", "/api/users/", "/api/setup/", "/api/*"}  # "/api/*": server wildcard
 
 
 @pytest.fixture(scope="module")
@@ -31,7 +34,7 @@ def spec_patterns(spec: dict) -> list[re.Pattern[str]]:
 
 def firmware_routes() -> set[str]:
     routes: set[str] = set()
-    for source in FIRMWARE.glob("*.cpp"):
+    for source in (f for d in FIRMWARE for f in d.glob("*.cpp")):
         routes.update(re.findall(r'"(/api/[^"]*)"', source.read_text(encoding="utf-8")))
     return routes - PREFIXES
 
@@ -39,8 +42,11 @@ def firmware_routes() -> set[str]:
 def client_routes() -> set[str]:
     text = WEB_CLIENT.read_text(encoding="utf-8")
     routes = set(re.findall(r'"(/api/[^"]*)"', text))
-    # Template literals: `/api/users/${...}/password` -> /api/users/x/password
-    routes.update(re.sub(r"\$\{[^}]+\}", "x", r) for r in re.findall(r"`(/api/[^`]*)`", text))
+    # Template literals: a ${...} after "/" is a path segment (`/api/users/${name}` ->
+    # /api/users/x); anywhere else it is an optional query string (`/api/ota${query}` -> /api/ota).
+    for route in re.findall(r"`(/api/[^`]*)`", text):
+        segment = re.sub(r"(?<=/)\$\{[^}]+\}", "x", route)
+        routes.add(re.sub(r"\$\{[^}]+\}", "", segment))
     return routes
 
 

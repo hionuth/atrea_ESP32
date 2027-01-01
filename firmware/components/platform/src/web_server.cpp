@@ -9,6 +9,7 @@
 
 #include "atrea/platform/auth_store.hpp"
 #include "atrea/platform/config_store.hpp"
+#include "atrea/platform/ota_update.hpp"
 #include "atrea/platform/state_store.hpp"
 #include "atrea/platform/time_sync.hpp"
 #include "atrea/platform/tls_identity.hpp"
@@ -304,6 +305,8 @@ webapi::Method method(const httpd_req_t* req) {
 
 // ----- handlers ------------------------------------------------------------------------------
 
+esp_err_t sendResponse(httpd_req_t* req, const webapi::Response& response);
+
 esp_err_t apiHandler(httpd_req_t* req) {
   Server& s = *g_server;
   std::array<char, 768> cookie{};
@@ -336,7 +339,10 @@ esp_err_t apiHandler(httpd_req_t* req) {
 
   webapi::Response response(s.responseBody.data(), s.responseBody.size());
   s.api.handle(request, response);
+  return sendResponse(req, response);
+}
 
+esp_err_t sendResponse(httpd_req_t* req, const webapi::Response& response) {
   const char* status = webapi::statusLine(response.status);
   if (status == nullptr) {
     ESP_LOGE(kTag, "no status line for HTTP %d", response.status);
@@ -358,6 +364,44 @@ esp_err_t apiHandler(httpd_req_t* req) {
     httpd_resp_set_hdr(req, "Retry-After", retryAfter.data());
   }
   return httpd_resp_send(req, response.body, static_cast<ssize_t>(response.length));
+}
+
+// Firmware upload (admin): streamed into the other app slot, then the device restarts into it.
+esp_err_t otaHandler(httpd_req_t* req) {
+  Server& s = *g_server;
+  std::array<char, 768> cookie{};
+  std::array<char, 32> requestedWith{};
+  webapi::Request request;
+  request.method = webapi::Method::kPost;
+  request.path = req->uri;
+  request.cookieHeader = header(req, "Cookie", cookie);
+  request.requestedWith = header(req, "X-Requested-With", requestedWith);
+  request.clientAddress = clientAddress(req);
+  request.nowS = nowS();
+  webapi::Response response(s.responseBody.data(), s.responseBody.size());
+  if (!s.api.authorizeUpload(request, response)) {
+    httpd_resp_set_hdr(req, "Connection", "close");  // don't read a large refused body
+    return sendResponse(req, response);
+  }
+  std::array<char, 24> query{};
+  std::array<char, 4> value{};
+  const bool allowDowngrade =
+      httpd_req_get_url_query_str(req, query.data(), query.size()) == ESP_OK &&
+      httpd_query_key_value(query.data(), "allow_downgrade", value.data(), value.size()) ==
+          ESP_OK &&
+      std::strcmp(value.data(), "1") == 0;
+  const OtaOutcome outcome = receiveFirmware(req, allowDowngrade);
+  if (outcome.status != 200) {
+    webapi::problemResponse(response, outcome.status, outcome.title, outcome.detail);
+    return sendResponse(req, response);
+  }
+  webapi::JsonWriter json(response.body, response.capacity);
+  json.beginObject().key("version").string(outcome.version.data());
+  json.key("restart_in_s").number(3).endObject();
+  response.length = json.size();
+  const esp_err_t sent = sendResponse(req, response);
+  restartSoon();  // closes the unit connections first
+  return sent;
 }
 
 // The embedded web app (docs/06-web-api-and-ui.md#the-pwa). Hash routing: no server routes.
@@ -510,6 +554,8 @@ esp_err_t initWebServer(const DeviceConfig& config) {
   return loadOrCreateTlsIdentity(server.tls) ? ESP_OK : ESP_FAIL;
 }
 
+bool webServerRunning() { return g_server != nullptr && g_server->https != nullptr; }
+
 bool webHasAccounts() { return g_server != nullptr && !g_server->users.empty(); }
 
 void openSetupFallback() {
@@ -556,6 +602,11 @@ esp_err_t startWebServer(bool setupMode) {
   ws.ws_pre_handshake_cb = wsPreHandshake;
   ws.ws_post_handshake_cb = wsPostHandshake;
   httpd_register_uri_handler(server.https, &ws);
+  httpd_uri_t ota{};  // before the /api/* handlers, which would match it too
+  ota.uri = "/api/ota";
+  ota.method = HTTP_POST;
+  ota.handler = otaHandler;
+  httpd_register_uri_handler(server.https, &ota);
   for (httpd_method_t m : {HTTP_GET, HTTP_POST, HTTP_PUT, HTTP_DELETE}) {
     httpd_uri_t api{};
     api.uri = "/api/*";

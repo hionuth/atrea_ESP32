@@ -126,3 +126,6 @@ h3 { margin: 0; font-size: 0.95rem; }
 .subform { display: grid; gap: 0.7rem; padding-top: 0.6rem; }
 button.link.danger { color: var(--alarm); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.form label.check { display: flex; align-items: center; gap: 0.5rem; }
+.form label.check input { min-height: auto; width: 1.2rem; height: 1.2rem; }
+progress { width: 100%; height: 0.6rem; }

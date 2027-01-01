@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { parseRoute } from "./app";
 import { Dashboard } from "./components/Dashboard";
 import { Login } from "./components/Login";
-import { Settings } from "./components/Settings";
+import { precheckImage, Settings } from "./components/Settings";
 import { Setup } from "./components/Setup";
 import { UnitCard } from "./components/UnitCard";
 import { UnitDetail } from "./components/UnitDetail";
@@ -50,6 +50,7 @@ describe("settings page", () => {
     expect(html).toContain("view only");
     expect(html).not.toContain("Ventilation units");
     expect(html).not.toContain("Users");
+    expect(html).not.toContain("Firmware");
   });
 
   it("gives an admin the unit addresses and user management", () => {
@@ -59,6 +60,16 @@ describe("settings page", () => {
     expect(html).toContain("DUPLEX 380 ECV5 address");
     expect(html).toContain("Save and restart");
     expect(html).toContain("<h2>Users</h2>");
+    expect(html).toContain("<h2>Firmware</h2>");
+    expect(html).toContain("Allow an older version");
+  });
+});
+
+describe("firmware upload", () => {
+  it("refuses files that can't be firmware before uploading them", async () => {
+    expect(await precheckImage(new Blob([new Uint8Array([0xe9, 0x06, 0x02])]))).toBeNull();
+    expect(await precheckImage(new Blob(["%PDF-1.7"]))).toMatch(/not a firmware image/);
+    expect(await precheckImage(new Blob([new Uint8Array(0x1c0001)]))).toMatch(/too large/);
   });
 });
 

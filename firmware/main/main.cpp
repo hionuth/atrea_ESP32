@@ -8,6 +8,7 @@
 #include "atrea/app/health.hpp"
 #include "atrea/platform/button.hpp"
 #include "atrea/platform/config_store.hpp"
+#include "atrea/platform/ota_update.hpp"
 #include "atrea/platform/state_store.hpp"
 #include "atrea/platform/status_led.hpp"
 #include "atrea/platform/time_sync.hpp"
@@ -147,7 +148,9 @@ void logUnit(std::size_t i, const platform::UnitSnapshot& u) {
           enabled[count++] = &units[i].state;
         }
       }
-      platform::setIndicator(app::aggregate({true, false, enabled.data(), count}));
+      platform::setIndicator(
+          app::aggregate({true, platform::otaInProgress(), enabled.data(), count}));
+      platform::otaSelfTestTick(connected && platform::webServerRunning());
     }
     if (tick % (20 * kStatusLogEveryS) == 0) {
       for (std::size_t i = 0; i < platform::kUnitCount; ++i) {
@@ -189,6 +192,7 @@ extern "C" void app_main(void) {
       ESP_ERROR_CHECK(platform::startUnitTask(i, config.units[i], config.pollSpacingMs));
     }
   }
+  platform::logOtaState();
   if (platform::startWebServer(false) != ESP_OK) {
     ESP_LOGE(kTag, "web server failed to start; monitoring continues without it");
   }

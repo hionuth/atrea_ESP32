@@ -92,7 +92,7 @@ it. Recommended network measures (documented, not enforced by us):
 
 | Level | Measures | Reversible? |
 |-------|----------|-------------|
-| **L1 — development / default** | Signed application images verified by the bootloader and OTA (`CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT`), app rollback. NVS is **not** encrypted at this level (see note) | Yes |
+| **L1 — development / default** | Signed application images, verified when an update is installed (`CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT`, ECDSA scheme; not at boot, see [ADR-0012](adr/0012-signed-ota-without-secure-boot.md)), app rollback after a failed self-test. NVS is **not** encrypted at this level (see note) | Yes |
 | **L2 — hardened** | L1 + **Secure Boot V2** + **flash encryption (release mode)** + **NVS encryption** + JTAG and ROM download disabled by eFuse, optional anti-rollback | **No (eFuses are permanent)** |
 
 > **NVS encryption on the ESP32 (classic).** The ATOM Lite's ESP32 has no HMAC peripheral, so
@@ -105,11 +105,13 @@ it. Recommended network measures (documented, not enforced by us):
 - Secure Boot V2 needs ESP32 silicon revision v3.0 or later. **This ATOM Lite is revision v1.1**
   (read on 2027-01-01), so L2 on this unit could only use the older Secure Boot V1. The M3
   decision has to weigh: Secure Boot V1 plus flash encryption, L1 only, or a newer board.
-- **Signing keys are not stored in GitHub.** CI builds and tests unsigned images. Release images
-  are signed locally (`espsecure.py`) with a key kept offline (password manager or hardware
-  token). A lost key means USB reflashing at L1, or no more updates at L2.
+- **Signing keys are not stored in GitHub.** CI builds with a throwaway key, so its images accept
+  no updates. Release images are signed locally (`tools/signing/sign.sh`) with a key kept outside
+  the repository and backed up offline. A lost key means USB reflashing at L1, or no more updates
+  at L2.
 - OTA accepts only images that pass the signature check, match the project name, and have a
-  version ≥ current (unless the admin sets "allow downgrade").
+  version ≥ current (unless the admin ticks "allow an older version"). The header is checked
+  before anything is written; the signature when the upload completes.
 
 ## Secure coding rules
 
