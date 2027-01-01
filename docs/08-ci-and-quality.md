@@ -40,12 +40,12 @@ flowchart LR
 | File | Trigger | Jobs |
 |------|---------|------|
 | `.github/workflows/ci.yml` | PR, push to `main` | lint, firmware build, web build, host tests, web tests, integration tests |
-| `.github/workflows/codeql.yml` | PR, push, weekly | CodeQL analysis: `c-cpp` (manual build of the firmware and host tests), `javascript-typescript`, `python`, `actions` |
+| `.github/workflows/codeql.yml` | PR, push, weekly | CodeQL analysis: `c-cpp` (manual build of the portable core and host tests; firmware platform code added from M2), `javascript-typescript`, `python`, `actions` |
 | `.github/workflows/security.yml` | PR, push, nightly | Semgrep, gitleaks, OSV-Scanner, npm audit, esp-idf-sbom vulnerability check, dependency review (PR only) |
-| `.github/workflows/fuzz.yml` | nightly, manual | libFuzzer targets (Modbus parser, JSON parser), 10 min each, crash artefacts kept |
-| `.github/workflows/release.yml` | tag `v*` | Build release firmware (unsigned) and web bundle, SBOM (SPDX + CycloneDX), checksums, draft GitHub release |
+| `.github/workflows/fuzz.yml` *(from M2)* | nightly, manual | libFuzzer targets (Modbus parser, JSON parser), 10 min each, crash artefacts kept |
+| `.github/workflows/release.yml` *(from M3)* | tag `v*` | Build release firmware (unsigned) and web bundle, SBOM (SPDX + CycloneDX), checksums, draft GitHub release |
 | `.github/workflows/scorecard.yml` | weekly | OpenSSF Scorecard (meaningful for a public repo) |
-| `.github/dependabot.yml` | weekly | Version updates for `github-actions`, `npm` (web), `pip` (tools) |
+| `.github/dependabot.yml` | weekly | Version updates for `github-actions`, `npm` (web), `pip` (tools), with a 7-day cooldown so brand-new releases aren't adopted immediately |
 
 ## Check details
 
@@ -73,7 +73,11 @@ flowchart LR
 - All third-party actions pinned to a **full commit SHA** (Dependabot keeps them updated).
 - No `pull_request_target`. No secrets exposed to PR builds. The release signing key is **not**
   in GitHub ([07-security.md](07-security.md#firmware-integrity)).
-- The ESP-IDF container is pinned by version tag **and** digest.
+- The ESP-IDF container (`espressif/idf:v5.5.7`) and the tool containers (Semgrep, gitleaks,
+  actionlint) are pinned by version tag **and** digest.
+- Build-only npm packages with known vulnerabilities are avoided rather than ignored. For example,
+  `@preact/preset-vite` was dropped in M0 because its prerender toolchain carried high-severity
+  advisories. Preact JSX is configured through `tsconfig.json` instead.
 - Concurrency groups cancel superseded runs on the same branch.
 
 ## GitHub repository settings (manual, one-time)
