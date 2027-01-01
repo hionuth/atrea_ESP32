@@ -63,6 +63,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=[],
         help="raise discrete alarm, e.g. --alarm 11122 (clogged filter)",
     )
+    p.add_argument(
+        "--idle-timeout",
+        type=float,
+        default=300.0,
+        help="drop a connection after this many silent seconds (frees half-open connections)",
+    )
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--stats-interval", type=float, default=60.0)
     p.add_argument("-v", "--verbose", action="store_true")
@@ -90,6 +96,7 @@ async def run(args: argparse.Namespace) -> None:
             args.port + offset,
             enabled=not args.disabled,
             extra_connection=ExtraConnection(args.extra_connection),
+            idle_timeout_s=args.idle_timeout,
         )
         await server.start()
         servers.append(server)

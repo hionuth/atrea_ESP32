@@ -12,8 +12,8 @@
 
 #include <cerrno>
 #include <charconv>
-#include <chrono>
 #include <cstring>
+#include <ctime>
 
 namespace atrea::transport {
 namespace {
@@ -23,10 +23,12 @@ using modbus::Expectation;
 using modbus::FunctionCode;
 using modbus::Response;
 
+// CLOCK_MONOTONIC directly (POSIX on the host, esp_timer-based in ESP-IDF): deadlines must not
+// move when SNTP sets the wall clock.
 int64_t nowMs() {
-  return std::chrono::duration_cast<std::chrono::milliseconds>(
-             std::chrono::steady_clock::now().time_since_epoch())
-      .count();
+  timespec ts{};
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return static_cast<int64_t>(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
 }
 
 Response failure(Error error) {

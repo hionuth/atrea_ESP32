@@ -159,7 +159,12 @@ bool UnitState::alarmActive(uint16_t address) const {
 
 bool apply(UnitState& state, BatchId id, const modbus::Response& response, uint32_t nowMs) {
   if (!response.ok() || response.count != poll::batch(id).count) {
-    state.link.lastError = response.ok() ? modbus::Error::kBadByteCount : response.error;
+    const modbus::Error error = response.ok() ? modbus::Error::kBadByteCount : response.error;
+    // Report a new failure reason even if the unit was never online (found on the device:
+    // the status said "offline (ok)" because nothing was published).
+    const bool reasonChanged =
+        state.link.lastError != error || state.link.lastExceptionCode != response.exceptionCode;
+    state.link.lastError = error;
     state.link.lastExceptionCode = response.exceptionCode;
     if (state.link.consecutiveFailures < UINT16_MAX) {
       ++state.link.consecutiveFailures;
@@ -168,7 +173,7 @@ bool apply(UnitState& state, BatchId id, const modbus::Response& response, uint3
     if (state.link.consecutiveFailures >= kOfflineAfterFailures) {
       state.link.online = false;
     }
-    return wasOnline != state.link.online;
+    return reasonChanged || wasOnline != state.link.online;
   }
   const bool cameOnline = !state.link.online;
   state.link = Link{true, nowMs, 0, modbus::Error::kNone, 0};

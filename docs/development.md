@@ -39,8 +39,37 @@ To run the firmware against the simulator instead of the real units, start
 `rd5-sim --host 0.0.0.0 --min-batch-interval 0.2` on your Mac, set both unit hosts to the Mac's IP
 and ports 5020/5021, and set `CONFIG_ATREA_POLL_SPACING_MS=200`.
 
-Flashing needs USB access to the ATOM Lite, which Docker on macOS doesn't pass through. For
-flashing, install ESP-IDF v5.5.7 natively
+### Flashing without a native ESP-IDF install
+
+Build in the container **into a container-local directory** (building through the macOS shared
+folder can truncate object files), copy the images out, then flash with `esptool` from a venv:
+
+```bash
+cd firmware
+docker run --rm -v "$PWD":/project -w /project espressif/idf:v5.5.7 bash -c '
+  idf.py -B /tmp/b -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.local" set-target esp32 build &&
+  mkdir -p build/bootloader build/partition_table &&
+  cp /tmp/b/atrea_controller.bin /tmp/b/ota_data_initial.bin build/ &&
+  cp /tmp/b/bootloader/bootloader.bin build/bootloader/ &&
+  cp /tmp/b/partition_table/partition-table.bin build/partition_table/'
+
+python3 -m venv ~/.venvs/esptool && ~/.venvs/esptool/bin/pip install esptool
+cd build && ~/.venvs/esptool/bin/esptool --chip esp32 --port /dev/cu.usbserial-XXXX --baud 115200 \
+  write-flash 0x1000 bootloader/bootloader.bin 0x8000 partition_table/partition-table.bin \
+  0xf000 ota_data_initial.bin 0x20000 atrea_controller.bin
+```
+
+Notes from the first bring-up:
+
+- Use **115200 baud**. 921600 failed on this ATOM Lite's USB-serial chip.
+- **Opening the serial port resets the ATOM Lite** (auto-reset circuit). Each reset leaves a
+  half-open Modbus connection on the unit or simulator (Q16). Restart the simulator, or wait for
+  its idle timeout, before judging reconnect behaviour.
+- Back up the original flash first:
+  `esptool --port … --baud 115200 read-flash 0 0x400000 original-flash-backup.bin`.
+  To restore: `esptool --port … --baud 115200 write-flash 0 original-flash-backup.bin`.
+
+For `idf.py flash monitor` instead, install ESP-IDF v5.5.7 natively
 ([Espressif guide](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32/get-started/)), then:
 
 ```bash

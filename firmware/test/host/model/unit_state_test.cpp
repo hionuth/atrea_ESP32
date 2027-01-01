@@ -134,8 +134,8 @@ TEST(UnitState, GoesOfflineAfterRepeatedFailures) {
   (void)apply(s, BatchId::kControl, registers({1, 1, 1, 1, 35, 2, 240, 0}), 1);
   modbus::Response timeout;
   timeout.error = modbus::Error::kTimeout;
-  EXPECT_FALSE(apply(s, BatchId::kTemperatures, timeout, 2));
-  EXPECT_FALSE(apply(s, BatchId::kTemperatures, timeout, 3));
+  EXPECT_TRUE(apply(s, BatchId::kTemperatures, timeout, 2));   // new failure reason
+  EXPECT_FALSE(apply(s, BatchId::kTemperatures, timeout, 3));  // same reason, still online
   EXPECT_TRUE(s.link.online);
   EXPECT_TRUE(apply(s, BatchId::kTemperatures, timeout, 4));  // third failure
   EXPECT_FALSE(s.link.online);
@@ -143,6 +143,15 @@ TEST(UnitState, GoesOfflineAfterRepeatedFailures) {
   EXPECT_EQ(s.control.power, 35);  // last known values are kept
   EXPECT_TRUE(apply(s, BatchId::kControl, registers({1, 1, 1, 1, 35, 2, 240, 0}), 5));
   EXPECT_TRUE(s.link.online);
+}
+
+TEST(UnitState, FailureReasonIsReportedBeforeFirstContact) {
+  UnitState s;  // never online
+  modbus::Response refused;
+  refused.error = modbus::Error::kDisconnected;
+  EXPECT_TRUE(apply(s, BatchId::kConfig, refused, 1));
+  EXPECT_EQ(s.link.lastError, modbus::Error::kDisconnected);
+  EXPECT_FALSE(apply(s, BatchId::kConfig, refused, 2));
 }
 
 TEST(UnitState, WrongCountIsAFailure) {
