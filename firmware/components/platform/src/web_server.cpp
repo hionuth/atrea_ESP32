@@ -8,11 +8,11 @@
 #include <optional>
 
 #include "atrea/platform/auth_store.hpp"
-#include "atrea/platform/unit_task.hpp"
 #include "atrea/platform/config_store.hpp"
 #include "atrea/platform/state_store.hpp"
 #include "atrea/platform/time_sync.hpp"
 #include "atrea/platform/tls_identity.hpp"
+#include "atrea/platform/unit_task.hpp"
 #include "atrea/platform/wifi.hpp"
 #include "atrea/webapi/api.hpp"
 #include "atrea/webui/assets.hpp"
