@@ -31,3 +31,6 @@ secrets/
 firmware/main/dev_secrets.h
 .env
 *.har
+
+# Local development values (Wi-Fi, unit addresses) — never committed
+firmware/sdkconfig.local

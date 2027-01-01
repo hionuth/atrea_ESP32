@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Device configuration: defaults from Kconfig, overridden by values stored in NVS.
+// Secrets (Wi-Fi password) are never logged. See docs/07-security.md for NVS encryption.
+#pragma once
+
+#include <array>
+#include <cstdint>
+
+#include "esp_err.h"
+
+namespace atrea::platform {
+
+inline constexpr std::size_t kUnitCount = 2;
+
+struct UnitConfig {
+  std::array<char, 32> name{};
+  std::array<char, 64> host{};  // empty = unit disabled
+  uint16_t port = 502;
+
+  [[nodiscard]] bool enabled() const { return host[0] != '\0'; }
+};
+
+struct DeviceConfig {
+  std::array<char, 33> wifiSsid{};
+  std::array<char, 65> wifiPassword{};
+  std::array<UnitConfig, kUnitCount> units{};
+  uint32_t pollSpacingMs = 5000;
+  std::array<char, 48> timezone{};
+
+  [[nodiscard]] bool provisioned() const { return wifiSsid[0] != '\0'; }
+};
+
+/// Initialises NVS (erasing it only if its format is incompatible).
+esp_err_t initStorage();
+
+/// Loads the configuration: Kconfig defaults first, then any values stored in NVS.
+DeviceConfig loadConfig();
+
+/// Stores the configuration in NVS.
+esp_err_t saveConfig(const DeviceConfig& config);
+
+/// Erases the stored configuration (factory reset); Kconfig defaults apply afterwards.
+esp_err_t eraseConfig();
+
+}  // namespace atrea::platform

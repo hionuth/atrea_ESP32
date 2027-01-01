@@ -49,6 +49,14 @@ jobs:
           --error-exitcode=1 --inline-suppr
           -I firmware/components/core/include -I firmware/components/transport/include
           firmware/components/core/src firmware/components/transport/src
+      - name: cppcheck (ESP32 platform code, without ESP-IDF headers)
+        run: >
+          cppcheck --quiet --enable=warning,style,performance,portability --std=c++17
+          --error-exitcode=1 --inline-suppr --suppress=missingInclude
+          --suppress=missingIncludeSystem --suppress=unknownMacro
+          -I firmware/components/core/include -I firmware/components/transport/include
+          -I firmware/components/platform/include
+          firmware/components/platform/src firmware/main
       - name: Coverage (core >= 80 % lines)
         run: |
           cmake -S firmware/test/host -B build/cov -G Ninja -DATREA_SANITIZE=OFF -DATREA_COVERAGE=ON
@@ -80,6 +88,14 @@ jobs:
           budget=$(( 0x1C0000 * 90 / 100 ))
           echo "App image: ${size} bytes, budget ${budget} bytes"
           test "${size}" -le "${budget}"
+      - name: No Modbus write path in the firmware (until M4, ADR-0006)
+        working-directory: firmware
+        run: |
+          source "$IDF_PATH/export.sh" >/dev/null
+          if xtensa-esp32-elf-nm -C build/atrea_controller.elf | grep -E "ModbusTcpClient::write|encodeWrite"; then
+            echo "::error::Modbus write code is linked into the firmware"; exit 1
+          fi
+          echo "OK: no Modbus write symbols in the image"
       - name: SBOM and vulnerability check (esp-idf-sbom)
         working-directory: firmware
         run: |

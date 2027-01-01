@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 
+#include "atrea/app/modbus_client.hpp"
 #include "atrea/modbus/codec.hpp"
 
 namespace atrea::transport {
@@ -18,10 +19,10 @@ struct ClientOptions {
   uint8_t unitId = 1;
 };
 
-class ModbusTcpClient {
+class ModbusTcpClient final : public app::ModbusReader {
  public:
   ModbusTcpClient(const char* host, uint16_t port, ClientOptions options = {});
-  ~ModbusTcpClient();
+  ~ModbusTcpClient() override;
   ModbusTcpClient(const ModbusTcpClient&) = delete;
   ModbusTcpClient& operator=(const ModbusTcpClient&) = delete;
   ModbusTcpClient(ModbusTcpClient&&) = delete;
@@ -32,7 +33,10 @@ class ModbusTcpClient {
   [[nodiscard]] bool connected() const { return fd_ >= 0; }
 
   [[nodiscard]] modbus::Response read(modbus::FunctionCode function, uint16_t address,
-                                      uint16_t count);
+                                      uint16_t count) override;
+
+  /// Changes the target (e.g. after a configuration change); closes any open connection.
+  void setTarget(const char* host, uint16_t port);
 
   // Writes are only called by the write policy (ADR-0006, enforced by a Semgrep rule).
   [[nodiscard]] modbus::Response writeSingleRegister(uint16_t address, uint16_t value);

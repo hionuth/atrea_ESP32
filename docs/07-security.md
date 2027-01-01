@@ -91,8 +91,15 @@ it. Recommended network measures (documented, not enforced by us):
 
 | Level | Measures | Reversible? |
 |-------|----------|-------------|
-| **L1 — development / default** | Signed application images verified by the bootloader and OTA (`CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT`), app rollback, NVS encryption | Yes |
-| **L2 — hardened** | L1 + **Secure Boot V2** + **flash encryption (release mode)** + JTAG and ROM download disabled by eFuse, optional anti-rollback | **No (eFuses are permanent)** |
+| **L1 — development / default** | Signed application images verified by the bootloader and OTA (`CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT`), app rollback. NVS is **not** encrypted at this level (see note) | Yes |
+| **L2 — hardened** | L1 + **Secure Boot V2** + **flash encryption (release mode)** + **NVS encryption** + JTAG and ROM download disabled by eFuse, optional anti-rollback | **No (eFuses are permanent)** |
+
+> **NVS encryption on the ESP32 (classic).** The ATOM Lite's ESP32 has no HMAC peripheral, so
+> ESP-IDF's HMAC-based NVS encryption isn't available. The only scheme is the one based on flash
+> encryption. So encrypting the stored Wi-Fi password, user hashes and TLS key is tied to the L2
+> decision (M3). Until then, anyone with physical access to the device can read them. That's an
+> accepted L1 risk: password hashes are still salted PBKDF2, and the Wi-Fi password is what the
+> house already shares with its devices.
 
 - Secure Boot V2 needs ESP32 silicon revision v3.0 or later. The ATOM Lite's chip revision is
   read in M1 before L2 is considered ([open question Q6](10-open-questions.md)).
