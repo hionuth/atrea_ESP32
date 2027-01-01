@@ -18,6 +18,7 @@
 #include "esp_chip_info.h"
 #include "esp_log.h"
 #include "esp_system.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -72,6 +73,98 @@ void logUnit(std::size_t i, const platform::UnitSnapshot& u) {
            static_cast<unsigned>(s.alarms.count()));
 }
 
+// First-time setup (no Wi-Fi configuration or no account): open access point + setup page. A
+// submission only takes effect when the button is pressed within 60 s (ADR-0011).
+[[noreturn]] void runSetupMode() {
+  std::array<char, 33> ssid{};
+  ESP_ERROR_CHECK(platform::startSetupAccessPoint(ssid.data(), ssid.size()));
+  ESP_ERROR_CHECK(platform::startWebServer(true));
+  bool wasPressed = platform::buttonPressed();
+  for (uint32_t tick = 0;; ++tick) {
+    const bool awaiting = platform::setupAwaitingButton();
+    platform::setIndicator(awaiting ? app::Indicator::kConfirm : app::Indicator::kSetup);
+    const bool pressed = platform::buttonPressed();
+    if (pressed && !wasPressed) {
+      if (platform::confirmSetupByButton()) {
+        ESP_LOGI(kTag, "button pressed: setup confirmed");
+      } else {
+        ESP_LOGI(kTag, "button pressed, but no setup is waiting for confirmation");
+      }
+    }
+    wasPressed = pressed;
+    if (tick % 600 == 0) {  // every 30 s
+      ESP_LOGW(kTag, "SETUP MODE: join the Wi-Fi \"%s\" (open) and open https://192.168.4.1/",
+               ssid.data());
+    }
+    vTaskDelay(pdMS_TO_TICKS(50));
+  }
+}
+
+// Normal operation: LED and status log every second; the button and the Wi-Fi fallback every
+// 50 ms. If the home Wi-Fi has never connected 3 minutes after boot (for example a mistyped
+// password in setup), the setup network opens next to the retrying station and closes again as
+// soon as the home Wi-Fi connects (ADR-0011).
+[[noreturn]] void runNormalLoop() {
+  constexpr int64_t kFallbackAfterUs = 180LL * 1000 * 1000;
+  std::array<platform::UnitSnapshot, platform::kUnitCount> units{};
+  std::array<char, 33> fallbackSsid{};
+  bool everConnected = false;
+  bool fallbackOpen = false;
+  bool wasPressed = platform::buttonPressed();
+  for (uint32_t tick = 0;; ++tick) {
+    const bool connected = platform::wifiConnected();
+    everConnected = everConnected || connected;
+    if (!everConnected && !fallbackOpen && esp_timer_get_time() >= kFallbackAfterUs &&
+        platform::openFallbackAccessPoint(fallbackSsid.data(), fallbackSsid.size()) == ESP_OK) {
+      platform::openSetupFallback();
+      fallbackOpen = true;
+      ESP_LOGW(kTag,
+               "home Wi-Fi not joined after 3 min: setup network \"%s\" (open) is available "
+               "at https://192.168.4.1/ while retrying",
+               fallbackSsid.data());
+    }
+    if (fallbackOpen && connected) {
+      platform::closeSetupFallback();
+      platform::closeFallbackAccessPoint();
+      fallbackOpen = false;
+      ESP_LOGI(kTag, "home Wi-Fi connected: setup network closed");
+    }
+    const bool pressed = platform::buttonPressed();
+    if (fallbackOpen && pressed && !wasPressed && platform::confirmSetupByButton()) {
+      ESP_LOGI(kTag, "button pressed: setup confirmed");
+    }
+    wasPressed = pressed;
+
+    if (fallbackOpen) {
+      platform::setIndicator(platform::setupAwaitingButton() ? app::Indicator::kConfirm
+                                                             : app::Indicator::kSetup);
+    } else if (tick % 20 == 0) {  // once a second
+      std::array<const model::UnitState*, platform::kUnitCount> enabled{};
+      std::size_t count = 0;
+      for (std::size_t i = 0; i < platform::kUnitCount; ++i) {
+        units[i] = platform::snapshot(i);
+        if (units[i].enabled) {
+          enabled[count++] = &units[i].state;
+        }
+      }
+      platform::setIndicator(app::aggregate({true, false, enabled.data(), count}));
+    }
+    if (tick % (20 * kStatusLogEveryS) == 0) {
+      for (std::size_t i = 0; i < platform::kUnitCount; ++i) {
+        units[i] = platform::snapshot(i);
+        if (units[i].enabled) {
+          logUnit(i, units[i]);
+        }
+      }
+      ESP_LOGI(kTag, "wifi %s rssi %d, time %s, heap free %lu min %lu", connected ? "up" : "down",
+               platform::wifiRssi(), platform::timeSynced() ? "synced" : "not synced",
+               static_cast<unsigned long>(esp_get_free_heap_size()),
+               static_cast<unsigned long>(esp_get_minimum_free_heap_size()));
+    }
+    vTaskDelay(pdMS_TO_TICKS(50));
+  }
+}
+
 }  // namespace
 
 extern "C" void app_main(void) {
@@ -82,51 +175,23 @@ extern "C" void app_main(void) {
   checkFactoryReset();
 
   const platform::DeviceConfig config = platform::loadConfig();
-  if (!config.provisioned()) {
-    platform::setIndicator(app::Indicator::kSetup);
-    ESP_LOGW(kTag,
-             "not provisioned: no Wi-Fi configured (setup access point arrives later in M2;"
-             " for development set CONFIG_ATREA_WIFI_SSID in sdkconfig.local)");
-    for (;;) {
-      vTaskDelay(pdMS_TO_TICKS(60000));
-    }
+  ESP_ERROR_CHECK(platform::initNetwork());
+  ESP_ERROR_CHECK(platform::initWebServer(config));
+
+  if (!config.provisioned() || !platform::webHasAccounts()) {
+    runSetupMode();  // never returns: the device restarts after setup
   }
 
-  ESP_ERROR_CHECK(platform::startWifi(config.wifiSsid.data(), config.wifiPassword.data()));
+  ESP_ERROR_CHECK(platform::startStation(config.wifiSsid.data(), config.wifiPassword.data()));
   platform::startTimeSync(config.timezone.data());
   for (std::size_t i = 0; i < platform::kUnitCount; ++i) {
     if (config.units[i].enabled()) {
       ESP_ERROR_CHECK(platform::startUnitTask(i, config.units[i], config.pollSpacingMs));
     }
   }
-
-  if (platform::startWebServer(config) != ESP_OK) {
+  if (platform::startWebServer(false) != ESP_OK) {
     ESP_LOGE(kTag, "web server failed to start; monitoring continues without it");
   }
 
-  std::array<platform::UnitSnapshot, platform::kUnitCount> units{};
-  for (uint32_t seconds = 0;; ++seconds) {
-    std::array<const model::UnitState*, platform::kUnitCount> enabled{};
-    std::size_t count = 0;
-    for (std::size_t i = 0; i < platform::kUnitCount; ++i) {
-      units[i] = platform::snapshot(i);
-      if (units[i].enabled) {
-        enabled[count++] = &units[i].state;
-      }
-    }
-    platform::setIndicator(app::aggregate({true, false, enabled.data(), count}));
-    if (seconds % kStatusLogEveryS == 0) {
-      for (std::size_t i = 0; i < platform::kUnitCount; ++i) {
-        if (units[i].enabled) {
-          logUnit(i, units[i]);
-        }
-      }
-      ESP_LOGI(kTag, "wifi %s rssi %d, time %s, heap free %lu min %lu",
-               platform::wifiConnected() ? "up" : "down", platform::wifiRssi(),
-               platform::timeSynced() ? "synced" : "not synced",
-               static_cast<unsigned long>(esp_get_free_heap_size()),
-               static_cast<unsigned long>(esp_get_minimum_free_heap_size()));
-    }
-    vTaskDelay(pdMS_TO_TICKS(1000));
-  }
+  runNormalLoop();
 }

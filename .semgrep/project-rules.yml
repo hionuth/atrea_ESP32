@@ -33,4 +33,6 @@ rules:
         - "*.md"
         - "*.lock"
         - "package-lock.json"
-    pattern-regex: \b192\.168\.\d{1,3}\.\d{1,3}\b
+    # 192.168.4.1 is allowed: it's the device's own setup access point (ESP-IDF default), not a
+    # house address.
+    pattern-regex: \b192\.168\.(?!4\.1\b)\d{1,3}\.\d{1,3}\b

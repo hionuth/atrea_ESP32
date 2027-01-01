@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { parseRoute } from "./app";
 import { Dashboard } from "./components/Dashboard";
 import { Login } from "./components/Login";
+import { Setup } from "./components/Setup";
 import { UnitCard } from "./components/UnitCard";
 import { UnitDetail } from "./components/UnitDetail";
 import { makeUnit } from "./test-fixtures";
@@ -14,6 +15,26 @@ describe("routing", () => {
     expect(parseRoute("#/unit/2")).toEqual({ page: "unit", id: 2 });
     expect(parseRoute("")).toEqual({ page: "dashboard" });
     expect(parseRoute("#/unit/x")).toEqual({ page: "dashboard" });
+  });
+});
+
+describe("setup page", () => {
+  it("asks for Wi-Fi, the admin account and both units", () => {
+    const html = render(<Setup />);
+    expect(html).toContain("Home Wi-Fi");
+    expect(html).toContain("Admin account");
+    expect(html).toContain("DUPLEX 280 ECV5 address");
+    expect(html).toContain("DUPLEX 380 ECV5 address");
+    expect(html).toContain('autocomplete="new-password"');
+    expect(html).toContain("within <strong>60 seconds</strong>");
+    expect(html).not.toContain("shows this setup page again");
+    expect(html).not.toContain("hold its button for 10 seconds");
+  });
+
+  it("offers to keep the admin account in the Wi-Fi fallback", () => {
+    const html = render(<Setup accountsExist />);
+    expect(html).toContain("Reconnect Atrea");
+    expect(html).toContain("keep the existing admin account");
   });
 });
 
@@ -49,6 +70,7 @@ describe("components", () => {
       render(<Login onSignedIn={() => undefined} />),
       render(<UnitCard unit={makeUnit()} />),
       render(<UnitDetail unit={makeUnit()} />),
+      render(<Setup />),
     ];
     for (const html of pages) {
       expect(html).not.toContain("style=");

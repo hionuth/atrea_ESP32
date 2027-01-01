@@ -103,3 +103,13 @@ button.link { background: none; color: var(--accent); padding: 0 0.25rem; min-he
   border: 1px solid var(--line); background: var(--bg); color: var(--text);
 }
 footer { padding: 1.5rem 1rem 2rem; }
+
+.setup h2 { margin-top: 0.6rem; font-size: 1rem; }
+.login-card select {
+  font: inherit; min-height: 44px; padding: 0 0.5rem; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--bg); color: var(--text);
+}
+.unit-fields { display: grid; grid-template-columns: 1fr 5.5rem; gap: 0.6rem; }
+.steps { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.3rem; }
+.notice { margin: 0; padding: 0.75rem; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); }
+.confirm { text-align: center; }

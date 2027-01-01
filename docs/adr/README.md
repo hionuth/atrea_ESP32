@@ -15,3 +15,4 @@ edited after it is accepted. A later ADR supersedes it instead.
 | [0008](0008-local-auth-and-https.md) | Local users, password auth and HTTPS on the device | Accepted |
 | [0009](0009-license-and-visibility.md) | Apache-2.0 license and a public repository | Accepted |
 | [0010](0010-nvs-encryption-with-flash-encryption.md) | NVS encryption comes with flash encryption (L2) | Accepted |
+| [0011](0011-setup-access-point-with-button-confirmation.md) | First-time setup through an open access point confirmed by the button | Accepted |

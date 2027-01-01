@@ -104,6 +104,37 @@ void setSessionCookie(Response& res, std::string_view token, uint32_t maxAgeS) {
 
 }  // namespace
 
+const char* statusLine(int status) {
+  switch (status) {
+    case 200:
+      return "200 OK";
+    case 202:
+      return "202 Accepted";
+    case 204:
+      return "204 No Content";
+    case 400:
+      return "400 Bad Request";
+    case 401:
+      return "401 Unauthorized";
+    case 403:
+      return "403 Forbidden";
+    case 404:
+      return "404 Not Found";
+    case 405:
+      return "405 Method Not Allowed";
+    case 409:
+      return "409 Conflict";
+    case 413:
+      return "413 Content Too Large";
+    case 429:
+      return "429 Too Many Requests";
+    case 500:
+      return "500 Internal Server Error";
+    default:
+      return nullptr;
+  }
+}
+
 std::size_t jsonNestingDepth(std::string_view json) {
   std::size_t depth = 0;
   std::size_t deepest = 0;
@@ -282,6 +313,9 @@ void Api::handle(const Request& req, Response& res) {
     problem(res, 413, "Request body too large");
     return;
   }
+  if (handleSetupMode(req, path, res)) {
+    return;
+  }
   if (path == "/api/auth/login") {
     if (req.method != Method::kPost) {
       problem(res, 405, "Method not allowed");
@@ -413,6 +447,84 @@ void Api::health(Response& res) const {
   }
   json.endArray().endObject();
   finish(res, json);
+}
+
+bool Api::handleSetupMode(const Request& req, std::string_view path, Response& res) {
+  SetupHandler* setup = setup_.load();
+  if (path == "/api/setup/status") {
+    JsonWriter json(res.body, res.capacity);
+    json.beginObject().key("mode").string(setup != nullptr ? "setup" : "normal");
+    json.key("accounts_exist").boolean(setup != nullptr && accountsExist_.load()).endObject();
+    finish(res, json);
+    return true;
+  }
+  if (path.substr(0, 11) == "/api/setup/" || path == "/api/setup") {
+    if (setup == nullptr) {
+      problem(res, 404, "Not found");  // setup routes only exist in setup mode
+    } else {
+      setupRoutes(*setup, req, path, res);
+    }
+    return true;
+  }
+  if (setup != nullptr) {
+    problem(res, 409, "Setup required", "Complete the setup first.");
+    return true;
+  }
+  return false;
+}
+
+void Api::setupRoutes(SetupHandler& setup, const Request& req, std::string_view path,
+                      Response& res) {
+  if (path == "/api/setup/networks" && req.method == Method::kGet) {
+    std::array<WifiNetwork, 16> networks{};
+    const std::size_t n = setup.scan(networks.data(), networks.size());
+    JsonWriter json(res.body, res.capacity);
+    json.beginObject().key("networks").beginArray();
+    for (std::size_t i = 0; i < n && i < networks.size(); ++i) {
+      const WifiNetwork& w = networks.at(i);
+      json.beginObject().key("ssid").string(w.ssid.data()).key("rssi").number(w.rssi);
+      json.key("open").boolean(w.open).endObject();
+    }
+    json.endArray().endObject();
+    finish(res, json);
+    return;
+  }
+  if (path == "/api/setup" && req.method == Method::kPost) {
+    if (jsonNestingDepth(req.body) > kMaxJsonDepth) {
+      problem(res, 400, "JSON nested too deeply");
+      return;
+    }
+    const SetupParse parsed = parseSetup(req.body, accountsExist_.load());
+    if (!parsed.ok()) {
+      problem(res, 400, "Invalid setup", parsed.detail);
+      return;
+    }
+    uint32_t remaining = 0;
+    if (!setup.submit(parsed.config, remaining)) {
+      res.retryAfterS = remaining;
+      problem(res, 409, "Another setup is waiting for confirmation",
+              "Someone else submitted a setup that is waiting for the button. Try again when it "
+              "expires.");
+      return;
+    }
+    res.status = 202;
+    JsonWriter json(res.body, res.capacity);
+    json.beginObject().key("state").string("waiting").key("remaining_s").number(remaining);
+    json.key("ssid").string(parsed.config.wifiSsid.data()).endObject();
+    finish(res, json);
+    return;
+  }
+  if (path == "/api/setup/confirmation" && req.method == Method::kGet) {
+    const SetupConfirmation::Status st = setup.confirmation();
+    JsonWriter json(res.body, res.capacity);
+    json.beginObject().key("state").string(toString(st.state));
+    json.key("remaining_s").number(st.remainingS).key("ssid").string(st.ssid.data()).endObject();
+    finish(res, json);
+    return;
+  }
+  const bool known =
+      path == "/api/setup" || path == "/api/setup/networks" || path == "/api/setup/confirmation";
+  problem(res, known ? 405 : 404, known ? "Method not allowed" : "Not found");
 }
 
 std::size_t Api::writeSnapshot(char* buffer, std::size_t capacity) const {

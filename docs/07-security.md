@@ -60,13 +60,13 @@ it. Recommended network measures (documented, not enforced by us):
 |------|--------|
 | Accounts | Local users stored on the device. Roles `admin` and `viewer`. At least one admin |
 | Password storage | PBKDF2-HMAC-SHA256 (mbedTLS HMAC, hardware-accelerated SHA), per-user 16-byte random salt, 4,000 iterations by default (`CONFIG_ATREA_PBKDF2_ITERATIONS`). Measured on the ATOM Lite: 20,000 took 3.1 s, so 4,000 take about 0.6 s per sign-in. Each stored hash keeps its own iteration count. Stored in NVS (encrypted from L2, [ADR-0010](adr/0010-nvs-encryption-with-flash-encryption.md)). Unknown usernames are checked against a dummy hash of the same cost, so timing doesn't reveal which accounts exist |
-| First account | Until the setup access point exists, the first admin is created once from `CONFIG_ATREA_ADMIN_PASSWORD` in the git-ignored `sdkconfig.local`. Only its hash is stored. Note that the plaintext stays in that local build's firmware image, so this is for development only |
+| First account | Created in **setup mode**: the open setup network plus a **button press within 60 s** to confirm ([ADR-0011](adr/0011-setup-access-point-with-button-confirmation.md)). Development builds can still create it from `CONFIG_ATREA_ADMIN_PASSWORD` in the git-ignored `sdkconfig.local`. The plaintext then stays in that build's image, so that path is for development only |
 | Password policy | At least 12 characters, checked against an embedded list of common passwords, not equal to the username |
 | Brute-force protection | After 5 failures per source IP, exponential backoff (up to 15 min). Also a global limit of 20 failures in 10 min. Lockouts go into the audit log |
 | Sessions | 256-bit random token from the hardware RNG, kept only in RAM (hashed). Cookie `HttpOnly; Secure; SameSite=Strict`. Idle 12 h, absolute 7 days. All cleared on password change or reboot |
 | CSRF | `SameSite=Strict`, plus a required custom header on state-changing requests. No CORS: cross-origin requests are rejected |
 | Authorisation | Every handler declares its minimum role. Default is deny |
-| Recovery | Forgotten admin password means a factory reset through the button (physical presence) |
+| Recovery | Forgotten admin password means a factory reset through the button (physical presence). Factory reset erases the configuration, accounts and TLS identity, then the device starts in setup mode |
 
 ## Transport security
 

@@ -9,7 +9,8 @@
 | `/api/auth/login`, `/api/auth/logout`, `/api/me`, `/api/units`, `/api/units/{id}`, `/api/health` | **Done** (M2) |
 | WebSocket `/api/ws` | **Done, simplified:** the upgrade is refused without a valid session cookie (pre-handshake check). The server pushes a full `snapshot` right after connecting, when any unit changes (at most once a second) and every 15 s; deltas may come later |
 | The PWA | **Done** (M2, read-only): sign-in, dashboard, unit detail, live updates with a polling fallback, light/dark, installable via the manifest. About 11 KB gzipped, embedded in the firmware. No service worker yet (needs a certificate the phone trusts, M3) |
-| Setup access point, users API, OTA, control endpoints | Later milestones |
+| Setup mode (open access point, button confirmation) | **Done** (M2), see [First-time setup](#first-time-setup) |
+| Users API, OTA, control endpoints | Later milestones |
 
 ## Transport
 
@@ -108,13 +109,35 @@ The server sends a snapshot on connect, then deltas. The client sends `{"type":"
 
 ## First-time setup
 
-1. On first boot (or after a factory reset), the ESP32 opens a Wi-Fi access point
-   `Atrea-Setup-XXXX` protected by a random WPA2 password printed on the serial console.
-   The LED breathes blue.
-2. The setup page (HTTPS, self-signed) asks for home Wi-Fi, the admin username and password
-   (password policy enforced), and the two unit IP addresses.
-3. The device joins home Wi-Fi, turns off the access point, and shows its `atrea.local` address
-   and certificate fingerprint.
+Decided in [ADR-0011](adr/0011-setup-access-point-with-button-confirmation.md).
+
+1. A new or factory-reset device (no Wi-Fi settings or no account) starts in **setup mode**: an
+   **open** access point `Atrea-Setup-XXXX`. The LED breathes blue, and the serial console repeats
+   the network name and address every 30 s.
+2. On the phone, join that network and open `https://192.168.4.1`. The setup page asks for the
+   home Wi-Fi (chosen from a scan, or typed), the admin account and the two unit addresses. A
+   notice says the button must be pressed within 60 seconds after tapping **Save**.
+3. **Save** sends `POST /api/setup`. The device validates it and holds it as pending (202). The LED
+   blinks fast white, and the page counts down while it polls `GET /api/setup/confirmation`.
+4. **Pressing the button** within 60 s stores the configuration and the admin account and restarts
+   the device onto the home Wi-Fi. Without a press nothing is saved. While a submission waits,
+   others are refused (409).
+5. Reconnect the phone to the home Wi-Fi and open `https://atrea.local`.
+
+**Wi-Fi fallback.** If the home Wi-Fi has never connected 3 minutes after boot, the same setup
+network opens while the device keeps retrying (`/api/setup/status` then reports
+`"accounts_exist": true`). The page is titled "Reconnect Atrea", and the admin fields may be left
+empty to keep the existing account. The button confirmation still applies. The setup network
+closes as soon as the home Wi-Fi connects.
+
+Setup API (setup mode only; `/api/setup/status` always answers):
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/api/setup/status` | `{"mode":"setup"}` or `{"mode":"normal"}`, so the app shows setup or sign-in |
+| GET | `/api/setup/networks` | Scanned Wi-Fi networks, strongest first |
+| POST | `/api/setup` | Submit; 202 waiting, 400 invalid (with the reason), 409 another submission waiting |
+| GET | `/api/setup/confirmation` | `idle`, `waiting` (with seconds left), `confirmed`, `expired` |
 
 > Alternative under consideration: BLE provisioning through Espressif's app. Rejected for now,
 > because it adds the BLE stack (RAM/flash) for a one-time step.

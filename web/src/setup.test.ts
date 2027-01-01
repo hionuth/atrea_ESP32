@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: Apache-2.0
+import { describe, expect, it } from "vitest";
+
+import { keepsAccounts, type SetupForm, toRequest, validateSetup } from "./setup-validation";
+
+const valid: SetupForm = {
+  ssid: "HomeWiFi",
+  wifiPassword: "wifi-pass-123",
+  username: "admin",
+  password: "correct horse battery",
+  confirm: "correct horse battery",
+  hosts: ["192.0.2.10", ""],
+  ports: ["502", "502"],
+};
+
+describe("validateSetup", () => {
+  it("accepts a complete form", () => {
+    expect(validateSetup(valid)).toBeNull();
+  });
+  it.each<[Partial<SetupForm>, RegExp]>([
+    [{ ssid: "" }, /Wi-Fi network/],
+    [{ wifiPassword: "short" }, /Wi-Fi password/],
+    [{ username: "bad user" }, /Username/],
+    [{ password: "short", confirm: "short" }, /12 to 64/],
+    [{ username: "administrator1", password: "ADMINISTRATOR1", confirm: "ADMINISTRATOR1" }, /differ/],
+    [{ confirm: "something else!" }, /don't match/],
+    [{ hosts: ["", ""] }, /at least one unit/],
+    [{ hosts: ["not a host!", ""] }, /Unit 1/],
+    [{ ports: ["502", "70000"] }, /Unit 2: the port/],
+  ])("rejects %o", (change, message) => {
+    expect(validateSetup({ ...valid, ...change })).toMatch(message);
+  });
+});
+
+describe("Wi-Fi fallback", () => {
+  const noAdmin = { ...valid, username: "", password: "", confirm: "" };
+  it("allows empty admin fields only when accounts exist", () => {
+    expect(validateSetup(noAdmin)).toMatch(/Username/);
+    expect(validateSetup(noAdmin, true)).toBeNull();
+    expect(keepsAccounts(noAdmin, true)).toBe(true);
+    expect(keepsAccounts(noAdmin, false)).toBe(false);
+  });
+  it("still checks admin fields that are partly filled in", () => {
+    expect(validateSetup({ ...noAdmin, username: "admin" }, true)).toMatch(/12 to 64/);
+  });
+  it("sends empty admin fields to keep the accounts", () => {
+    expect(toRequest(noAdmin).admin).toEqual({ username: "", password: "" });
+  });
+});
+
+describe("toRequest", () => {
+  it("builds the device request", () => {
+    expect(toRequest({ ...valid, hosts: [" 192.0.2.10 ", "192.0.2.11"], ports: ["502", "5021"] })).toEqual({
+      wifi: { ssid: "HomeWiFi", password: "wifi-pass-123" },
+      admin: { username: "admin", password: "correct horse battery" },
+      units: [
+        { host: "192.0.2.10", port: 502 },
+        { host: "192.0.2.11", port: 5021 },
+      ],
+    });
+  });
+});

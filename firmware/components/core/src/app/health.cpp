@@ -65,6 +65,8 @@ const char* toString(Indicator indicator) {
       return "alarm";
     case Indicator::kUpdating:
       return "updating";
+    case Indicator::kConfirm:
+      return "confirm";
   }
   return "unknown";
 }

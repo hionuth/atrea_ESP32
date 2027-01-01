@@ -36,6 +36,8 @@ Rgb colour(app::Indicator indicator) {
       return {kBrightness, 0, 0};
     case app::Indicator::kUpdating:
       return {kBrightness / 2, 0, kBrightness};
+    case app::Indicator::kConfirm:
+      return {kBrightness, kBrightness, kBrightness};
   }
   return {0, 0, 0};
 }
@@ -48,6 +50,9 @@ float envelope(app::Indicator indicator, uint32_t tick) {
   }
   if (indicator == app::Indicator::kAlarm) {
     return (tick / 10) % 2 == 0 ? 1.0F : 0.0F;  // 1 Hz blink
+  }
+  if (indicator == app::Indicator::kConfirm) {
+    return (tick / 3) % 2 == 0 ? 1.0F : 0.0F;  // fast blink: "press the button"
   }
   return 1.0F;
 }

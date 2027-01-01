@@ -84,6 +84,7 @@ add_executable(webapi_tests
     webapi/auth_test.cpp
     webapi/crypto_test.cpp
     webapi/json_test.cpp
+    webapi/setup_test.cpp
     webapi/webui_test.cpp
 )
 target_link_libraries(webapi_tests PRIVATE atrea_webapi atrea_crypto atrea_webui cjson GTest::gtest_main)

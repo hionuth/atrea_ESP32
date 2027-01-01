@@ -94,7 +94,8 @@ Deliverables:
 - HTTPS server with a self-signed certificate, authentication (users, roles, lockout, sessions),
   REST endpoints for read-only use, WebSocket updates. **Done** (snapshots rather than deltas for
   now; first admin from the dev config until the setup access point exists).
-- First-time setup via soft-AP (Wi-Fi, admin account, unit IPs).
+- First-time setup via soft-AP (Wi-Fi, admin account, unit IPs). **Done:** open access point with
+  button confirmation (ADR-0011).
 - PWA: sign-in, dashboard, unit detail (read-only), settings (units, users). **Sign-in,
   dashboard and unit detail done**, with live updates. Settings come with the setup access point.
 - `docs/api/openapi.yaml`.

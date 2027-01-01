@@ -3,6 +3,8 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdio>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -73,6 +75,12 @@ class ApiTest : public ::testing::Test {
     req.clientAddress = ip;
     req.nowS = now;
     api.handle(req, res);
+    // Every status the API returns must map to its own HTTP status line.
+    const char* line = statusLine(res.status);
+    EXPECT_NE(line, nullptr) << "no status line for " << res.status;
+    if (line != nullptr) {
+      EXPECT_EQ(std::string(line).substr(0, 3), std::to_string(res.status));
+    }
     return {res.status, std::string(res.body, res.length), res.setCookie.data(), res.retryAfterS,
             res.contentType};
   }
@@ -241,6 +249,127 @@ TEST_F(ApiTest, AuthenticateForWebSocket) {
   const std::string cookie = loginCookie();
   EXPECT_TRUE(api.authenticate("theme=dark; " + cookie, 1000).has_value());
   EXPECT_FALSE(api.authenticate("theme=dark", 1000).has_value());
+}
+
+class FakeSetup final : public SetupHandler {
+ public:
+  std::size_t scan(WifiNetwork* out, std::size_t max) override {
+    const std::size_t n = max < 2 ? max : 2;
+    if (n > 0) {
+      std::snprintf(out[0].ssid.data(), out[0].ssid.size(), "%s", "HomeWiFi");  // NOLINT
+      out[0].rssi = -40;
+    }
+    if (n > 1) {
+      std::snprintf(out[1].ssid.data(), out[1].ssid.size(), "%s", "Guest \"open\"");  // NOLINT
+      out[1].rssi = -70;
+      out[1].open = true;
+    }
+    return n;
+  }
+  bool submit(const SetupConfig& c, uint32_t& remainingS) override {
+    return confirmation_.submit(c, now, remainingS);
+  }
+  SetupConfirmation::Status confirmation() override { return confirmation_.status(now); }
+  std::optional<SetupConfig> press() { return confirmation_.confirm(now); }
+  uint32_t now = 1000;
+
+ private:
+  SetupConfirmation confirmation_;
+};
+
+constexpr const char* kSetupBody =
+    R"({"wifi":{"ssid":"HomeWiFi","password":"wifi-pass-123"},)"
+    R"("admin":{"username":"owner","password":"correct horse battery"},)"
+    R"("units":[{"host":"192.0.2.10"},{"host":"192.0.2.11","port":502}]})";
+
+TEST_F(ApiTest, StatusReportsNormalModeAndSetupRoutesDontExist) {
+  EXPECT_EQ(call(Method::kGet, "/api/setup/status").body,
+            R"({"mode":"normal","accounts_exist":false})");
+  EXPECT_EQ(call(Method::kGet, "/api/setup/networks").status, 404);
+  EXPECT_EQ(call(Method::kPost, "/api/setup", {}, kSetupBody).status, 404);
+}
+
+TEST_F(ApiTest, SetupModeOffersOnlySetup) {
+  FakeSetup setup;
+  api.enableSetup(&setup);
+  EXPECT_TRUE(api.inSetupMode());
+  EXPECT_EQ(call(Method::kGet, "/api/setup/status").body,
+            R"({"mode":"setup","accounts_exist":false})");
+  EXPECT_EQ(call(Method::kPost, "/api/auth/login", {},
+                 R"({"username":"admin","password":"correct horse battery"})")
+                .status,
+            409);
+  EXPECT_EQ(call(Method::kGet, "/api/units").status, 409);
+
+  const auto nets = call(Method::kGet, "/api/setup/networks");
+  ASSERT_EQ(nets.status, 200);
+  cJSON* root = cJSON_Parse(nets.body.c_str());
+  ASSERT_NE(root, nullptr) << nets.body;
+  const cJSON* list = cJSON_GetObjectItem(root, "networks");
+  ASSERT_EQ(cJSON_GetArraySize(list), 2);
+  EXPECT_STREQ(cJSON_GetObjectItem(cJSON_GetArrayItem(list, 1), "ssid")->valuestring,
+               "Guest \"open\"");
+  cJSON_Delete(root);
+
+  EXPECT_EQ(call(Method::kPost, "/api/setup", {}, kSetupBody, false).status, 403);  // CSRF
+  const auto bad = call(Method::kPost, "/api/setup", {}, R"({"wifi":{}})");
+  EXPECT_EQ(bad.status, 400);
+  EXPECT_NE(bad.body.find("Wi-Fi network name"), std::string::npos);
+  EXPECT_EQ(call(Method::kGet, "/api/setup/confirmation").body,
+            R"({"state":"idle","remaining_s":0,"ssid":""})");
+
+  const auto accepted = call(Method::kPost, "/api/setup", {}, kSetupBody);
+  EXPECT_EQ(accepted.status, 202) << accepted.body;
+  EXPECT_EQ(accepted.body, R"({"state":"waiting","remaining_s":60,"ssid":"HomeWiFi"})");
+
+  setup.now += 10;  // a second submission while the first waits is refused
+  const auto busy = call(Method::kPost, "/api/setup", {}, kSetupBody);
+  EXPECT_EQ(busy.status, 409);
+  EXPECT_EQ(busy.retryAfter, 50U);
+  EXPECT_EQ(call(Method::kGet, "/api/setup/confirmation").body,
+            R"({"state":"waiting","remaining_s":50,"ssid":"HomeWiFi"})");
+
+  const auto confirmed = setup.press();  // the button
+  ASSERT_TRUE(confirmed.has_value());
+  EXPECT_STREQ(confirmed->adminUsername.data(), "owner");
+  EXPECT_STREQ(confirmed->units[1].host.data(), "192.0.2.11");
+  EXPECT_EQ(call(Method::kGet, "/api/setup/confirmation").body,
+            R"({"state":"confirmed","remaining_s":0,"ssid":"HomeWiFi"})");
+  EXPECT_EQ(call(Method::kPost, "/api/setup", {}, kSetupBody).status, 409);  // restarting
+
+  EXPECT_EQ(call(Method::kGet, "/api/setup").status, 405);
+  EXPECT_EQ(call(Method::kPost, "/api/setup/confirmation").status, 405);
+  EXPECT_EQ(call(Method::kGet, "/api/setup/other").status, 404);
+  const std::string deep = std::string(100, '[') + std::string(100, ']');
+  EXPECT_EQ(call(Method::kPost, "/api/setup", {}, deep).status, 400);
+}
+
+TEST_F(ApiTest, WifiFallbackKeepsAccountsAndCanBeLeft) {
+  FakeSetup setup;
+  api.enableSetup(&setup, true);  // device already set up, but can't join its Wi-Fi
+  EXPECT_EQ(call(Method::kGet, "/api/setup/status").body,
+            R"({"mode":"setup","accounts_exist":true})");
+  constexpr const char* kWifiOnly =
+      R"({"wifi":{"ssid":"NewRouter","password":"new-wifi-pass"},"admin":{"username":"","password":""},)"
+      R"("units":[{"host":"192.0.2.10"},{"host":""}]})";
+  EXPECT_EQ(call(Method::kPost, "/api/setup", {}, kWifiOnly).status, 202);
+  const auto cfg = setup.press();
+  ASSERT_TRUE(cfg.has_value());
+  EXPECT_TRUE(cfg->keepAccounts);
+  EXPECT_STREQ(cfg->wifiSsid.data(), "NewRouter");
+
+  api.disableSetup();  // the home Wi-Fi connected after all
+  EXPECT_FALSE(api.inSetupMode());
+  EXPECT_EQ(call(Method::kGet, "/api/setup/status").body,
+            R"({"mode":"normal","accounts_exist":false})");
+  EXPECT_EQ(call(Method::kPost, "/api/setup", {}, kWifiOnly).status, 404);
+  EXPECT_EQ(call(Method::kGet, "/api/units").status, 401);  // back to normal routing
+}
+
+TEST(StatusLines, AcceptedIsNotAnError) {
+  EXPECT_STREQ(statusLine(202), "202 Accepted");
+  EXPECT_STREQ(statusLine(200), "200 OK");
+  EXPECT_EQ(statusLine(418), nullptr);
 }
 
 TEST(Cookies, Parsing) {

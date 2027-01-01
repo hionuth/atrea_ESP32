@@ -8,6 +8,7 @@
 #include <optional>
 
 #include "atrea/platform/auth_store.hpp"
+#include "atrea/platform/config_store.hpp"
 #include "atrea/platform/state_store.hpp"
 #include "atrea/platform/time_sync.hpp"
 #include "atrea/platform/tls_identity.hpp"
@@ -22,8 +23,11 @@
 #include "esp_netif.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "lwip/sockets.h"
 #include "mdns.h"
+#include "sdkconfig.h"
 
 namespace atrea::platform {
 namespace {
@@ -77,6 +81,101 @@ class PlatformData final : public webapi::DataSource {
   std::array<std::array<char, 32>, kUnitCount> names_{};
 };
 
+// First-time setup: scans Wi-Fi and holds a submission until the button confirms it; then stores
+// the configuration and the admin, and restarts. The HTTPS task and the main task both use it.
+class PlatformSetup final : public webapi::SetupHandler {
+ public:
+  explicit PlatformSetup(webapi::UserStore& users)
+      : users_(&users), mutex_(xSemaphoreCreateMutex()) {}
+
+  std::size_t scan(webapi::WifiNetwork* out, std::size_t max) override {
+    return scanNetworks(out, max);
+  }
+  bool submit(const webapi::SetupConfig& c, uint32_t& remainingS) override {
+    const Guard g(mutex_);
+    const bool accepted = confirmation_.submit(c, nowS(), remainingS);
+    if (accepted) {
+      ESP_LOGI(kTag, "setup for Wi-Fi \"%s\" submitted: press the button within %u s",
+               c.wifiSsid.data(), static_cast<unsigned>(remainingS));
+    }
+    return accepted;
+  }
+  webapi::SetupConfirmation::Status confirmation() override {
+    const Guard g(mutex_);
+    return confirmation_.status(nowS());
+  }
+  bool awaiting() {
+    const Guard g(mutex_);
+    return confirmation_.status(nowS()).state == webapi::SetupConfirmation::State::kWaiting;
+  }
+  bool confirmAndApply() {
+    std::optional<webapi::SetupConfig> c;
+    {
+      const Guard g(mutex_);
+      c = confirmation_.confirm(nowS());
+    }
+    if (!c) {
+      return false;
+    }
+    apply(*c);
+    return true;
+  }
+
+ private:
+  class Guard {
+   public:
+    explicit Guard(SemaphoreHandle_t m) : m_(m) { xSemaphoreTake(m_, portMAX_DELAY); }
+    ~Guard() { xSemaphoreGive(m_); }
+    Guard(const Guard&) = delete;
+    Guard& operator=(const Guard&) = delete;
+    Guard(Guard&&) = delete;
+    Guard& operator=(Guard&&) = delete;
+
+   private:
+    SemaphoreHandle_t m_;
+  };
+
+  void apply(const webapi::SetupConfig& c) {
+    DeviceConfig config = loadConfig();
+    config.wifiSsid.fill('\0');
+    std::memcpy(config.wifiSsid.data(), c.wifiSsid.data(), config.wifiSsid.size() - 1);
+    config.wifiPassword.fill('\0');
+    std::memcpy(config.wifiPassword.data(), c.wifiPassword.data(), config.wifiPassword.size() - 1);
+    for (std::size_t i = 0; i < kUnitCount; ++i) {
+      config.units.at(i).host.fill('\0');
+      std::memcpy(config.units.at(i).host.data(), c.units.at(i).host.data(),
+                  config.units.at(i).host.size() - 1);
+      config.units.at(i).port = c.units.at(i).port;
+    }
+    if (!c.keepAccounts) {  // setup replaces any previous accounts
+      webapi::UserStore fresh;
+      if (fresh.add(c.adminUsername.data(), c.adminPassword.data(), webapi::Role::kAdmin,
+                    CONFIG_ATREA_PBKDF2_ITERATIONS) != webapi::UserStore::Result::kOk ||
+          !saveAccounts(fresh)) {
+        ESP_LOGE(kTag, "setup could not save the admin account");
+        return;
+      }
+      *users_ = fresh;
+    }
+    if (saveConfig(config) != ESP_OK) {
+      ESP_LOGE(kTag, "setup could not save the configuration");
+      return;
+    }
+    ESP_LOGI(kTag, "setup confirmed (Wi-Fi \"%s\", %s); restarting in 3 s", config.wifiSsid.data(),
+             c.keepAccounts ? "accounts kept" : "new admin account");
+    const esp_timer_create_args_t args{[](void*) { esp_restart(); }, nullptr, ESP_TIMER_TASK,
+                                       "setup_restart", false};
+    esp_timer_handle_t timer = nullptr;
+    if (esp_timer_create(&args, &timer) == ESP_OK) {
+      esp_timer_start_once(timer, 3'000'000);  // lets the page see "confirmed" first
+    }
+  }
+
+  webapi::UserStore* users_;
+  SemaphoreHandle_t mutex_;
+  webapi::SetupConfirmation confirmation_;
+};
+
 struct WsClient {
   int fd = -1;
   webapi::SessionToken token{};
@@ -84,12 +183,13 @@ struct WsClient {
 
 struct Server {
   explicit Server(const DeviceConfig& config)
-      : data(config), api(users, sessions, throttle, data) {}
+      : data(config), api(users, sessions, throttle, data), setup(users) {}
   webapi::UserStore users;
   webapi::SessionManager sessions;
   webapi::LoginThrottle throttle;
   PlatformData data;
   webapi::Api api;
+  PlatformSetup setup;
   TlsIdentity tls;
   httpd_handle_t https = nullptr;
   httpd_handle_t http = nullptr;
@@ -105,31 +205,6 @@ struct Server {
 Server* g_server = nullptr;
 
 // ----- helpers -------------------------------------------------------------------------------
-
-const char* statusLine(int status) {
-  switch (status) {
-    case 200:
-      return "200 OK";
-    case 204:
-      return "204 No Content";
-    case 400:
-      return "400 Bad Request";
-    case 401:
-      return "401 Unauthorized";
-    case 403:
-      return "403 Forbidden";
-    case 404:
-      return "404 Not Found";
-    case 405:
-      return "405 Method Not Allowed";
-    case 413:
-      return "413 Content Too Large";
-    case 429:
-      return "429 Too Many Requests";
-    default:
-      return "500 Internal Server Error";
-  }
-}
 
 void securityHeaders(httpd_req_t* req) {
   httpd_resp_set_hdr(req, "Content-Security-Policy",
@@ -219,7 +294,12 @@ esp_err_t apiHandler(httpd_req_t* req) {
   webapi::Response response(s.responseBody.data(), s.responseBody.size());
   s.api.handle(request, response);
 
-  httpd_resp_set_status(req, statusLine(response.status));
+  const char* status = webapi::statusLine(response.status);
+  if (status == nullptr) {
+    ESP_LOGE(kTag, "no status line for HTTP %d", response.status);
+    status = "500 Internal Server Error";
+  }
+  httpd_resp_set_status(req, status);
   httpd_resp_set_type(req, response.contentType);
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
   securityHeaders(req);
@@ -355,6 +435,9 @@ esp_err_t redirectHandler(httpd_req_t* req) {
   static std::array<char, 48> location{};
   esp_netif_ip_info_t ip{};
   esp_netif_get_ip_info(esp_netif_get_handle_from_ifkey("WIFI_STA_DEF"), &ip);
+  if (ip.ip.addr == 0) {  // setup mode: the access point's address
+    esp_netif_get_ip_info(esp_netif_get_handle_from_ifkey("WIFI_AP_DEF"), &ip);
+  }
   location.fill('\0');
   std::strncpy(location.data(), "https://", location.size() - 1);
   esp_ip4addr_ntoa(&ip.ip, location.data() + 8, static_cast<int>(location.size() - 9));
@@ -376,16 +459,39 @@ void startMdns() {
 
 }  // namespace
 
-esp_err_t startWebServer(const DeviceConfig& config) {
+esp_err_t initWebServer(const DeviceConfig& config) {
   static Server server(config);
   g_server = &server;
-  if (loadAccounts(server.users) == 0) {
-    ESP_LOGW(kTag, "no accounts exist: sign-in is impossible until one is created");
-  }
-  if (!loadOrCreateTlsIdentity(server.tls)) {
-    return ESP_FAIL;
-  }
+  loadAccounts(server.users);
+  return loadOrCreateTlsIdentity(server.tls) ? ESP_OK : ESP_FAIL;
+}
 
+bool webHasAccounts() { return g_server != nullptr && !g_server->users.empty(); }
+
+void openSetupFallback() {
+  if (g_server != nullptr) {
+    g_server->api.enableSetup(&g_server->setup, !g_server->users.empty());
+  }
+}
+
+void closeSetupFallback() {
+  if (g_server != nullptr) {
+    g_server->api.disableSetup();
+  }
+}
+
+bool setupAwaitingButton() { return g_server != nullptr && g_server->setup.awaiting(); }
+
+bool confirmSetupByButton() { return g_server != nullptr && g_server->setup.confirmAndApply(); }
+
+esp_err_t startWebServer(bool setupMode) {
+  if (g_server == nullptr) {
+    return ESP_ERR_INVALID_STATE;
+  }
+  Server& server = *g_server;
+  if (setupMode) {
+    server.api.enableSetup(&server.setup);
+  }
   httpd_ssl_config_t conf = HTTPD_SSL_CONFIG_DEFAULT();
   conf.servercert = reinterpret_cast<const uint8_t*>(server.tls.certPem.data());  // NOLINT
   conf.servercert_len = std::strlen(server.tls.certPem.data()) + 1;
@@ -437,8 +543,11 @@ esp_err_t startWebServer(const DeviceConfig& config) {
   ESP_RETURN_ON_ERROR(esp_timer_create(&timerArgs, &timer), kTag, "timer");
   ESP_RETURN_ON_ERROR(esp_timer_start_periodic(timer, 1000 * 1000), kTag, "timer");
 
-  startMdns();
-  ESP_LOGI(kTag, "web server ready: https://atrea.local/ (certificate %s)%s",
+  if (!setupMode) {
+    startMdns();
+  }
+  ESP_LOGI(kTag, "web server ready: %s (certificate %s)%s",
+           setupMode ? "https://192.168.4.1/" : "https://atrea.local/",
            server.tls.fingerprint.data(),
            webui::isPlaceholder() ? " [web app not embedded: placeholder page]" : "");
   return ESP_OK;

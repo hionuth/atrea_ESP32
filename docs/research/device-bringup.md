@@ -68,3 +68,26 @@ without a session, logout. **All 20 pass.**
    addresses for every machine the device talks to, as for the units.
 7. Python's resolver on macOS doesn't resolve `atrea.local` reliably, while the system resolver
    does. Test scripts connect by IP and send `atrea.local` as TLS SNI and Host.
+
+## 2027-01-01 — First-time setup (PR #8)
+
+Done by the owner from an Android phone: erased NVS, setup-mode firmware (no Wi-Fi or admin
+defaults), open network `Atrea-Setup-XXXX`, setup page at `https://192.168.4.1`, button
+confirmation.
+
+| Item | Result |
+|------|--------|
+| Setup mode | Started on a device without settings: open access point, setup page served, new certificate |
+| Submission and button | The form was accepted and held. Pressing the button applied it and the device restarted onto the home Wi-Fi |
+| After setup | Normal mode, sign-in with the new admin account, both (simulated) units online, free heap about 136 KB |
+
+### Findings and fixes
+
+1. **"202 Accepted" was sent as "500 Internal Server Error".** The ESP32 server's status-line
+   mapping had no 202 and defaulted to 500, so the page showed an error instead of the countdown,
+   even though the device was correctly waiting for the button (pressing it still worked). The
+   mapping moved into the host-tested API, with `nullptr` for unknown statuses instead of a silent
+   500. Every API test now checks that its response has a correct status line.
+2. The Wi-Fi fallback (setup network after 3 minutes without Wi-Fi) has host tests but hasn't been
+   tried on the device yet. To do at the next setup, for example when the units are switched to
+   their real addresses.
