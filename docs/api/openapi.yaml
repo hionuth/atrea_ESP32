@@ -36,6 +36,7 @@ tags:
   - name: units
   - name: settings
   - name: setup
+  - name: diagnostics
 
 paths:
   /api/auth/login:
@@ -274,17 +275,19 @@ paths:
       summary: Device settings (admin)
       responses:
         "200":
-          description: The Wi-Fi network name and unit addresses; never the Wi-Fi password.
+          description: The Wi-Fi network name, unit addresses and time zone; never the Wi-Fi password.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/SavedSettings" }
+              schema: { $ref: "#/components/schemas/DeviceSettings" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "503": { $ref: "#/components/responses/Unavailable" }
     put:
       tags: [settings]
-      summary: Change the unit addresses (admin)
-      description: Stored at once; the controller restarts about 3 s later to apply them.
+      summary: Change the unit addresses and time zone (admin)
+      description: |
+        Stored at once; the controller restarts about 3 s later to apply them. Without
+        `timezone` the current one is kept.
       parameters: [{ $ref: "#/components/parameters/Csrf" }]
       requestBody:
         required: true
@@ -295,6 +298,7 @@ paths:
               required: [units]
               properties:
                 units: { $ref: "#/components/schemas/UnitAddresses" }
+                timezone: { $ref: "#/components/schemas/Timezone" }
       responses:
         "202":
           description: Stored; restarting.
@@ -309,6 +313,100 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "500": { $ref: "#/components/responses/ServerError" }
+
+  /api/config/export:
+    get:
+      tags: [settings]
+      summary: Export the settings (admin)
+      description: Unit addresses and time zone, for a new or reset controller. No Wi-Fi, no accounts.
+      responses:
+        "200":
+          description: The export document.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConfigExport" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/config/import:
+    post:
+      tags: [settings]
+      summary: Import exported settings (admin)
+      description: Applies the unit addresses and time zone; the controller restarts about 3 s later.
+      parameters: [{ $ref: "#/components/parameters/Csrf" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConfigExport" }
+      responses:
+        "202":
+          description: Stored; restarting.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [restart_in_s]
+                properties:
+                  restart_in_s: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/ServerError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/diag:
+    get:
+      tags: [diagnostics]
+      summary: Controller details and the last crash (admin)
+      responses:
+        "200":
+          description: Diagnostics.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Diagnostics" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/diag/logs:
+    get:
+      tags: [diagnostics]
+      summary: The newest log lines (admin)
+      description: Up to about 8 KB of the log kept in RAM since the last start, oldest first.
+      responses:
+        "200":
+          description: Log text.
+          content:
+            text/plain: { schema: { type: string } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/diag/coredump:
+    get:
+      tags: [diagnostics]
+      summary: Download the last crash's core dump (admin)
+      description: ELF core dump; read it with `idf.py coredump-info` and the matching firmware build.
+      responses:
+        "200":
+          description: The core dump.
+          content:
+            application/octet-stream: { schema: { type: string, format: binary } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [diagnostics]
+      summary: Delete the stored core dump (admin)
+      parameters: [{ $ref: "#/components/parameters/Csrf" }]
+      responses:
+        "204": { description: Deleted. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
 
   /api/ota:
     post:
@@ -565,6 +663,59 @@ components:
       maxItems: 2
       description: DUPLEX 280 ECV5 first, then DUPLEX 380 ECV5. At least one host.
       items: { $ref: "#/components/schemas/UnitAddress" }
+
+    Timezone:
+      type: string
+      pattern: "^[A-Za-z<][A-Za-z0-9+\\-,./:<>]{0,46}$"
+      description: POSIX TZ string, e.g. EET-2EEST,M3.5.0/3,M10.5.0/4 (Romania).
+
+    DeviceSettings:
+      type: object
+      required: [wifi, units, timezone]
+      properties:
+        wifi:
+          type: object
+          required: [ssid]
+          properties:
+            ssid: { type: string }
+        units: { $ref: "#/components/schemas/UnitAddresses" }
+        timezone: { $ref: "#/components/schemas/Timezone" }
+
+    ConfigExport:
+      type: object
+      required: [format, version, units]
+      properties:
+        format: { type: string, const: atrea-controller-config }
+        version: { type: integer, const: 1 }
+        firmware: { type: string, description: Firmware that wrote the file (informational). }
+        units: { $ref: "#/components/schemas/UnitAddresses" }
+        timezone: { $ref: "#/components/schemas/Timezone" }
+
+    Diagnostics:
+      type: object
+      required: [firmware, build, partition, reset_reason, uptime_s, free_heap, min_free_heap,
+                 largest_free_block, tasks, rssi, time_synced, crash]
+      properties:
+        firmware: { type: string }
+        build: { type: string, description: First 16 hex digits of the app ELF SHA-256. }
+        partition: { type: string, description: Running app slot (ota_0 or ota_1). }
+        reset_reason: { type: string, examples: [software restart, crash (panic), power on] }
+        uptime_s: { type: integer }
+        free_heap: { type: integer }
+        min_free_heap: { type: integer }
+        largest_free_block: { type: integer }
+        tasks: { type: integer }
+        rssi: { type: integer }
+        time_synced: { type: boolean }
+        crash:
+          type: [object, "null"]
+          required: [task, pc, backtrace, backtrace_complete, size]
+          properties:
+            task: { type: string }
+            pc: { type: string, examples: ["0x400d1234"] }
+            backtrace: { type: array, items: { type: string } }
+            backtrace_complete: { type: boolean }
+            size: { type: integer, description: Core dump size in bytes. }
 
     SavedSettings:
       type: object

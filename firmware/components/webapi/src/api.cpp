@@ -316,8 +316,8 @@ std::optional<SessionInfo> Api::authenticate(std::string_view cookieHeader, uint
 }
 
 // Routes that change sessions, accounts or settings. Returns false for the read-only routes.
-bool Api::authorizeUpload(const Request& req, Response& res) {
-  if (req.requestedWith != kCsrfHeaderValue) {
+bool Api::authorizeAdminStream(const Request& req, Response& res) {
+  if (isStateChanging(req.method) && req.requestedWith != kCsrfHeaderValue) {
     problem(res, 403, "Missing X-Requested-With header");
     return false;
   }
@@ -361,15 +361,19 @@ bool Api::settingsRoute(const Request& req, std::string_view path, const Session
     return true;
   }
   const bool usersPath = path == "/api/users" || path.substr(0, 11) == "/api/users/";
-  if (usersPath || path == "/api/config") {
+  const bool configPath = path.substr(0, 11) == "/api/config";
+  const bool diagPath = path == "/api/diag" || path.substr(0, 10) == "/api/diag/";
+  if (usersPath || configPath || diagPath) {
     if (session.role != Role::kAdmin) {
       problem(res, 403, "Admin role required");
       return true;
     }
     if (usersPath) {
       usersRoutes(req, path, session, res);
+    } else if (configPath) {
+      configPathRoutes(req, path, res);
     } else {
-      configRoutes(req, res);
+      diagRoutes(req, path, res);
     }
     return true;
   }

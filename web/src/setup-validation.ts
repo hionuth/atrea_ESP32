@@ -73,3 +73,10 @@ export function prefillFromSaved(form: SetupForm, saved: SetupSaved): SetupForm 
 export function savedNetworkChoice(networks: WifiNetwork[], ssid: string, other: string): string {
   return networks.some((n) => n.ssid === ssid) ? ssid : other;
 }
+
+/** POSIX TZ string, with the device's rules (letters, digits and + - , . / : < >; 1 to 47). */
+export function validateTimezone(tz: string): string | null {
+  if (!/^[A-Za-z<][A-Za-z0-9+\-,./:<>]{0,46}$/.test(tz))
+    return "Time zone: a POSIX TZ string such as EET-2EEST,M3.5.0/3,M10.5.0/4.";
+  return null;
+}

@@ -100,6 +100,13 @@ class SetupHandler {
   [[nodiscard]] virtual SetupSaved saved() = 0;
 };
 
+/// Settings an admin can see and change (never the Wi-Fi password).
+struct DeviceSettings {
+  std::array<char, 33> wifiSsid{};  // read-only here: Wi-Fi changes go through setup
+  std::array<SetupUnit, kSetupUnitCount> units{};
+  std::array<char, 48> timezone{};  // POSIX TZ
+};
+
 /// Platform side of the settings page (ESP32: NVS, restart). Called from the request task only.
 class SettingsHandler {
  public:
@@ -112,10 +119,46 @@ class SettingsHandler {
 
   /// Stores the accounts. The API changes its store only if this succeeds.
   [[nodiscard]] virtual bool saveAccounts(const UserStore& users) = 0;
-  /// The stored Wi-Fi network name and unit addresses (never the Wi-Fi password).
-  [[nodiscard]] virtual SetupSaved current() = 0;
-  /// Stores new unit addresses; they take effect after a restart a few seconds later.
-  [[nodiscard]] virtual bool saveUnits(const std::array<SetupUnit, kSetupUnitCount>& units) = 0;
+  [[nodiscard]] virtual DeviceSettings current() = 0;
+  /// Stores unit addresses and time zone (`wifiSsid` is ignored); they take effect after a
+  /// restart a few seconds later.
+  [[nodiscard]] virtual bool saveSettings(const DeviceSettings& settings) = 0;
+};
+
+/// Summary of the last crash's core dump (ESP-IDF esp_core_dump_summary_t, trimmed).
+struct CrashSummary {
+  std::array<char, 17> task{};  // task that crashed
+  uint32_t pc = 0;
+  std::array<uint32_t, 16> backtrace{};
+  uint8_t depth = 0;
+  bool corrupted = false;  // backtrace incomplete
+  uint32_t sizeBytes = 0;  // of the core dump, for the download
+};
+
+struct DiagInfo {
+  const char* resetReason = "";  // why the controller last started
+  const char* partition = "";    // running app slot
+  std::array<char, 17> build{};  // first 16 hex digits of the app's ELF SHA-256
+  uint32_t largestFreeBlock = 0;
+  uint32_t taskCount = 0;
+};
+
+/// Platform side of the diagnostics page.
+class DiagnosticsHandler {
+ public:
+  DiagnosticsHandler() = default;
+  virtual ~DiagnosticsHandler() = default;
+  DiagnosticsHandler(const DiagnosticsHandler&) = delete;
+  DiagnosticsHandler& operator=(const DiagnosticsHandler&) = delete;
+  DiagnosticsHandler(DiagnosticsHandler&&) = delete;
+  DiagnosticsHandler& operator=(DiagnosticsHandler&&) = delete;
+
+  [[nodiscard]] virtual DiagInfo info() = 0;
+  [[nodiscard]] virtual std::optional<CrashSummary> crash() = 0;
+  /// Erases the stored core dump. False if there is none.
+  virtual bool eraseCrash() = 0;
+  /// Copies the newest log lines (text) into `out`; returns the byte count.
+  virtual std::size_t copyLogs(char* out, std::size_t capacity) = 0;
 };
 
 inline constexpr std::string_view kSessionCookie = "sid";
@@ -143,14 +186,17 @@ class Api {
   }
   /// Enables the settings routes (users, unit addresses). Without a handler they answer 503.
   void setSettings(SettingsHandler* handler) { settings_ = handler; }
+  /// Enables the diagnostics routes. Without a handler they answer 503.
+  void setDiagnostics(DiagnosticsHandler* handler) { diagnostics_ = handler; }
 
   /// Leaves setup mode (the Wi-Fi fallback closes when the home network connects).
   void disableSetup() { setup_.store(nullptr); }
   [[nodiscard]] bool inSetupMode() const { return setup_.load() != nullptr; }
 
-  /// For uploads the server streams itself (firmware): CSRF header, normal mode, admin session.
-  /// Returns false and fills `response` with the problem otherwise. `request.body` is ignored.
-  [[nodiscard]] bool authorizeUpload(const Request& request, Response& response);
+  /// For admin routes the server streams itself (firmware upload, crash dump download): normal
+  /// mode, admin session, and the CSRF header on state-changing methods. Returns false and fills
+  /// `response` with the problem otherwise. `request.body` is ignored.
+  [[nodiscard]] bool authorizeAdminStream(const Request& request, Response& response);
 
   /// For the WebSocket handshake: the session behind a Cookie header, if valid.
   [[nodiscard]] std::optional<SessionInfo> authenticate(std::string_view cookieHeader,
@@ -179,7 +225,13 @@ class Api {
   void resetPassword(const Request& req, std::string_view name, const SessionInfo& session,
                      Response& res);
   void changeOwnPassword(const Request& req, const SessionInfo& session, Response& res);
+  void configPathRoutes(const Request& req, std::string_view path, Response& res);
   void configRoutes(const Request& req, Response& res);
+  void exportConfig(Response& res);
+  void importConfig(const Request& req, Response& res);
+  void applySettings(const std::array<SetupUnit, kSetupUnitCount>& units, std::string_view timezone,
+                     Response& res);
+  void diagRoutes(const Request& req, std::string_view path, Response& res);
   /// Applies `change` to a copy of the accounts and keeps it only if it could be stored.
   template <typename Change>
   UserStore::Result commitUsers(Change change, Response& res);
@@ -192,6 +244,7 @@ class Api {
   std::atomic<SetupHandler*> setup_{nullptr};
   std::atomic<bool> accountsExist_{false};
   SettingsHandler* settings_ = nullptr;
+  DiagnosticsHandler* diagnostics_ = nullptr;
 };
 
 /// HTTP status line ("202 Accepted") for every status the API returns; nullptr for any other, so

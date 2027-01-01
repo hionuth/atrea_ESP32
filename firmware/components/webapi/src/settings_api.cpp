@@ -2,6 +2,8 @@
 //
 // Settings routes: user management, own password, unit addresses (docs/06-web-api-and-ui.md).
 // Admin-only except PUT /api/users/me/password; the role check is in Api::handle.
+#include <algorithm>
+#include <cstring>
 #include <string_view>
 
 #include "api_internal.hpp"
@@ -260,20 +262,73 @@ void Api::changeOwnPassword(const Request& req, const SessionInfo& session, Resp
   res.length = 0;
 }
 
+namespace {
+
+constexpr std::string_view kExportFormat = "atrea-controller-config";
+constexpr int kExportVersion = 1;
+
+void writeUnits(JsonWriter& json, const std::array<SetupUnit, kSetupUnitCount>& units) {
+  json.key("units").beginArray();
+  for (const SetupUnit& u : units) {
+    json.beginObject().key("host").string(u.host.data()).key("port").number(u.port).endObject();
+  }
+  json.endArray();
+}
+
+// Optional "timezone" of a settings or import body. nullopt = invalid; empty = not given.
+std::optional<std::string_view> timezoneOf(const cJSON* root) {
+  const cJSON* tz = cJSON_GetObjectItemCaseSensitive(root, "timezone");
+  if (tz == nullptr) {
+    return std::string_view{};
+  }
+  if (cJSON_IsString(tz) == 0 || tz->valuestring == nullptr || !validTimezone(tz->valuestring)) {
+    return std::nullopt;
+  }
+  return std::string_view(tz->valuestring);
+}
+
+}  // namespace
+
+void Api::configPathRoutes(const Request& req, std::string_view path, Response& res) {
+  if (path == "/api/config") {
+    configRoutes(req, res);
+    return;
+  }
+  if (settings_ == nullptr) {
+    problem(res, 503, "Settings unavailable");
+    return;
+  }
+  if (path == "/api/config/export") {
+    if (req.method == Method::kGet) {
+      exportConfig(res);
+    } else {
+      problem(res, 405, "Method not allowed");
+    }
+    return;
+  }
+  if (path == "/api/config/import") {
+    if (req.method == Method::kPost) {
+      importConfig(req, res);
+    } else {
+      problem(res, 405, "Method not allowed");
+    }
+    return;
+  }
+  problem(res, 404, "Not found");
+}
+
 void Api::configRoutes(const Request& req, Response& res) {
   if (settings_ == nullptr) {
     problem(res, 503, "Settings unavailable");
     return;
   }
   if (req.method == Method::kGet) {
-    const SetupSaved saved = settings_->current();
+    const DeviceSettings current = settings_->current();
     JsonWriter json(res.body, res.capacity);
-    json.beginObject().key("wifi").beginObject().key("ssid").string(saved.wifiSsid.data());
-    json.endObject().key("units").beginArray();
-    for (const SetupUnit& u : saved.units) {
-      json.beginObject().key("host").string(u.host.data()).key("port").number(u.port).endObject();
-    }
-    json.endArray().endObject();
+    json.beginObject().key("wifi").beginObject().key("ssid").string(current.wifiSsid.data());
+    json.endObject();
+    writeUnits(json, current.units);
+    json.key("timezone").string(current.timezone.data()).endObject();
     finish(res, json);
     return;
   }
@@ -290,7 +345,32 @@ void Api::configRoutes(const Request& req, Response& res) {
     problem(res, 400, "Invalid settings", parsed.detail);
     return;
   }
-  if (!settings_->saveUnits(parsed.config.units)) {
+  cJSON* root = cJSON_ParseWithLength(req.body.data(), req.body.size());
+  const auto timezone = timezoneOf(root);
+  std::array<char, 48> tz{};
+  if (timezone && !timezone->empty()) {
+    std::memcpy(tz.data(), timezone->data(), std::min(timezone->size(), tz.size() - 1));
+  }
+  cJSON_Delete(root);
+  if (!timezone) {
+    problem(res, 400, "Invalid settings",
+            "time zone must be a POSIX TZ string such as "
+            "EET-2EEST,M3.5.0/3,M10.5.0/4");
+    return;
+  }
+  applySettings(parsed.config.units, tz.data(), res);
+}
+
+void Api::applySettings(const std::array<SetupUnit, kSetupUnitCount>& units,
+                        std::string_view timezone, Response& res) {
+  DeviceSettings next = settings_->current();
+  next.units = units;
+  if (!timezone.empty()) {  // not given: keep the current one
+    next.timezone.fill('\0');
+    std::memcpy(next.timezone.data(), timezone.data(),
+                std::min(timezone.size(), next.timezone.size() - 1));
+  }
+  if (!settings_->saveSettings(next)) {
     problem(res, 500, "Could not store the settings");
     return;
   }
@@ -298,6 +378,117 @@ void Api::configRoutes(const Request& req, Response& res) {
   JsonWriter json(res.body, res.capacity);
   json.beginObject().key("restart_in_s").number(3).endObject();
   finish(res, json);
+}
+
+void Api::exportConfig(Response& res) {
+  // Settings worth keeping across a factory reset or a replacement board. No secrets: no Wi-Fi
+  // password, no accounts (those are set up again on the device).
+  const DeviceSettings current = settings_->current();
+  JsonWriter json(res.body, res.capacity);
+  json.beginObject().key("format").string(kExportFormat).key("version").number(kExportVersion);
+  json.key("firmware").string(data_->health().firmwareVersion);
+  writeUnits(json, current.units);
+  json.key("timezone").string(current.timezone.data()).endObject();
+  finish(res, json);
+}
+
+void Api::importConfig(const Request& req, Response& res) {
+  if (jsonNestingDepth(req.body) > kMaxJsonDepth) {
+    problem(res, 400, "JSON nested too deeply");
+    return;
+  }
+  cJSON* root = cJSON_ParseWithLength(req.body.data(), req.body.size());
+  const cJSON* format = cJSON_GetObjectItemCaseSensitive(root, "format");
+  const cJSON* version = cJSON_GetObjectItemCaseSensitive(root, "version");
+  const bool ours = cJSON_IsString(format) != 0 && format->valuestring != nullptr &&
+                    kExportFormat == format->valuestring;
+  const bool known = cJSON_IsNumber(version) != 0 && version->valueint == kExportVersion &&
+                     version->valuedouble == static_cast<double>(kExportVersion);
+  const auto timezone = timezoneOf(root);
+  std::array<char, 48> tz{};
+  if (timezone && !timezone->empty()) {
+    std::memcpy(tz.data(), timezone->data(), std::min(timezone->size(), tz.size() - 1));
+  }
+  cJSON_Delete(root);
+  if (!ours) {
+    problem(res, 400, "Not a controller configuration file",
+            "Choose a file exported from Settings → Backup.");
+    return;
+  }
+  if (!known) {
+    problem(res, 400, "Unsupported configuration version",
+            "The file comes from a newer firmware; update this controller first.");
+    return;
+  }
+  const SetupParse parsed = parseUnitSettings(req.body);
+  if (!parsed.ok()) {
+    problem(res, 400, "Invalid configuration file", parsed.detail);
+    return;
+  }
+  if (!timezone) {
+    problem(res, 400, "Invalid configuration file", "the time zone is not a POSIX TZ string");
+    return;
+  }
+  applySettings(parsed.config.units, tz.data(), res);
+}
+
+void Api::diagRoutes(const Request& req, std::string_view path, Response& res) {
+  if (diagnostics_ == nullptr) {
+    problem(res, 503, "Diagnostics unavailable");
+    return;
+  }
+  if (path == "/api/diag" && req.method == Method::kGet) {
+    const DiagInfo info = diagnostics_->info();
+    const HealthView now = data_->health();
+    JsonWriter json(res.body, res.capacity);
+    json.beginObject().key("firmware").string(now.firmwareVersion);
+    json.key("build").string(info.build.data()).key("partition").string(info.partition);
+    json.key("reset_reason").string(info.resetReason).key("uptime_s").number(now.uptimeS);
+    json.key("free_heap").number(now.freeHeap).key("min_free_heap").number(now.minFreeHeap);
+    json.key("largest_free_block").number(info.largestFreeBlock);
+    json.key("tasks").number(info.taskCount).key("rssi").number(now.rssi);
+    json.key("time_synced").boolean(now.timeSynced).key("crash");
+    if (const auto crash = diagnostics_->crash()) {
+      json.beginObject().key("task").string(crash->task.data());
+      std::array<char, 11> hex{};
+      auto hexOf = [&hex](uint32_t v) {
+        static constexpr std::string_view kDigits = "0123456789abcdef";
+        hex = {'0', 'x'};
+        for (std::size_t i = 0; i < 8; ++i) {
+          hex.at(2 + i) = kDigits[(v >> (28U - 4U * i)) & 0xFU];
+        }
+        return std::string_view(hex.data(), 10);
+      };
+      json.key("pc").string(hexOf(crash->pc)).key("backtrace").beginArray();
+      for (std::size_t i = 0; i < crash->depth && i < crash->backtrace.size(); ++i) {
+        json.string(hexOf(crash->backtrace.at(i)));
+      }
+      json.endArray().key("backtrace_complete").boolean(!crash->corrupted);
+      json.key("size").number(crash->sizeBytes).endObject();
+    } else {
+      json.null();
+    }
+    json.endObject();
+    finish(res, json);
+    return;
+  }
+  if (path == "/api/diag/logs" && req.method == Method::kGet) {
+    res.contentType = "text/plain; charset=utf-8";
+    res.length = diagnostics_->copyLogs(res.body, res.capacity);
+    return;
+  }
+  if (path == "/api/diag/coredump" && req.method == Method::kDelete) {
+    if (!diagnostics_->eraseCrash()) {
+      problem(res, 404, "No crash report stored");
+      return;
+    }
+    res.status = 204;
+    res.length = 0;
+    return;
+  }
+  const bool known =
+      path == "/api/diag" || path == "/api/diag/logs" || path == "/api/diag/coredump";
+  problem(res, known ? 405 : 404, known ? "Method not allowed" : "Not found");
 }
 
 }  // namespace atrea::webapi

@@ -95,6 +95,11 @@ class SetupConfirmation {
 
 [[nodiscard]] const char* toString(SetupConfirmation::State state);
 
+/// POSIX TZ string as the C library takes it ("EET-2EEST,M3.5.0/3,M10.5.0/4"): 1-47 printable
+/// characters from the TZ alphabet (letters, digits, + - , . / : < >), starting with a letter or
+/// '<'.
+[[nodiscard]] bool validTimezone(std::string_view tz);
+
 /// IPv4 dotted quad, or a host name (letters, digits, '-', '.'; labels of 1-63 characters).
 [[nodiscard]] bool validHost(std::string_view host);
 

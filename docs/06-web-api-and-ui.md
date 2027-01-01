@@ -51,17 +51,18 @@
 | GET/PUT | `/api/schedule` | viewer/admin | Schedule config, see [05](05-scheduling.md) (phase 3) |
 | POST | `/api/schedule/override` | admin | Timed override |
 | GET | `/api/audit` | admin | Audit log |
-| GET/PUT | `/api/config` | admin | Device config: Wi-Fi network name (read-only) and unit addresses; a change restarts the controller |
-| GET | `/api/config/export` | admin | Download config (no secrets) |
-| POST | `/api/config/import` | admin | Upload config |
+| GET/PUT | `/api/config` | admin | Device config: Wi-Fi network name (read-only), unit addresses and time zone; a change restarts the controller |
+| GET | `/api/config/export` | admin | Download the settings (unit addresses, time zone; no Wi-Fi, no accounts) |
+| POST | `/api/config/import` | admin | Apply an export (restarts the controller) |
 | GET/POST | `/api/users` | admin | List users, add a user (at most 4; "me" is reserved) |
 | DELETE | `/api/users/{name}` | admin | Delete a user (not yourself, so an admin always remains) |
 | PUT | `/api/users/{name}/password` | admin | Set another user's password |
 | PUT | `/api/users/me/password` | any | Change own password (needs the current one; throttled like sign-in) |
 | POST | `/api/ota` | admin | Upload signed firmware image |
 | GET | `/api/health` | viewer | Health and version |
-| GET | `/api/diag/logs` | admin | Log ring buffer |
-| GET | `/api/diag/coredump` | admin | Last core dump |
+| GET | `/api/diag` | admin | Controller details and the last crash's summary |
+| GET | `/api/diag/logs` | admin | Log ring buffer (text) |
+| GET/DELETE | `/api/diag/coredump` | admin | Download or delete the last core dump |
 
 - Control calls return **202** with a `job_id`. The result arrives over WebSocket
   (`{"type":"job","id":…,"status":"ok"|"failed","reason":…}`) and at `GET /api/jobs/{id}`.

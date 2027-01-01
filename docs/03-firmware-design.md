@@ -194,8 +194,16 @@ Sizes are final once the first build gives real numbers. The web bundle target i
 
 ## Logging and diagnostics
 
-- In-RAM ring buffer of the last ~300 log lines, available to admins at `/api/diag/logs`.
-- Audit log of control actions (user, unit, register, old → new, result) in NVS.
-- `/api/health`: uptime, free heap, minimum free heap, task high-water marks, Wi-Fi RSSI,
-  link state per unit, firmware version and build hash.
-- A core dump to flash on panic, downloadable from diagnostics.
+- In-RAM ring buffer of the newest log output (8 KB, about 100 lines since boot), available to
+  admins at `/api/diag/logs`. Every `ESP_LOGx` line is copied into it (the serial port still gets
+  it too); colour codes are dropped. No secrets are logged (see
+  [07-security.md](07-security.md#secure-coding-rules)).
+- `/api/diag` (admin): firmware version, build ID (ELF SHA-256 prefix), running slot, reason for
+  the last start, memory (free, lowest, largest block), task count, Wi-Fi signal, clock sync, and
+  a summary of the last crash (task, PC, backtrace).
+- A core dump to flash on panic (ELF, `coredump` partition), downloadable from diagnostics
+  (`GET /api/diag/coredump`) and readable with `idf.py coredump-info` and the matching build;
+  deleted with `DELETE /api/diag/coredump`.
+- `/api/health` (any user): uptime, free heap, Wi-Fi RSSI, link state per unit, firmware version.
+- Audit log of control actions (user, unit, register, old → new, result) in NVS: comes with
+  control (M4).

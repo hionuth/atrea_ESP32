@@ -2,8 +2,8 @@
 // Settings: own password (everyone); unit addresses and users (admin).
 import { useEffect, useState } from "preact/hooks";
 
-import { api, ApiError, uploadFirmware } from "../api";
-import { validateNewPassword, validateUnits, validateUsername } from "../setup-validation";
+import { api, ApiError, downloadText, uploadFirmware } from "../api";
+import { validateNewPassword, validateTimezone, validateUnits, validateUsername } from "../setup-validation";
 import type { DeviceConfig, Me, Role, UserEntry } from "../types";
 
 const UNIT_NAMES = ["DUPLEX 280 ECV5", "DUPLEX 380 ECV5"] as const;
@@ -42,6 +42,12 @@ export function Settings({ me, onSignedOut }: { me: Me; onSignedOut: () => void 
           <Units />
           <Users me={me} onSignedOut={onSignedOut} />
           <Firmware />
+          <Backup />
+          <section class="card">
+            <h2>Diagnostics</h2>
+            <p class="muted small">Device details, the recent log and crash reports.</p>
+            <a href="#/diagnostics">Open diagnostics →</a>
+          </section>
         </>
       ) : (
         <p class="muted small">Signed in as {me.username} (view only). An admin can change the other settings.</p>
@@ -118,6 +124,7 @@ function Units() {
   const [config, setConfig] = useState<DeviceConfig | null>(null);
   const [hosts, setHosts] = useState<[string, string]>(["", ""]);
   const [ports, setPorts] = useState<[string, string]>(["502", "502"]);
+  const [timezone, setTimezone] = useState("");
   const [busy, setBusy] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -128,6 +135,7 @@ function Units() {
         setConfig(c);
         setHosts([c.units[0]?.host ?? "", c.units[1]?.host ?? ""]);
         setPorts([String(c.units[0]?.port ?? 502), String(c.units[1]?.port ?? 502)]);
+        setTimezone(c.timezone);
       },
       (err: unknown) => setError(message(err)),
     );
@@ -141,12 +149,15 @@ function Units() {
 
   const submit = async (e: Event) => {
     e.preventDefault();
-    const problem = validateUnits(hosts, ports);
+    const problem = validateUnits(hosts, ports) ?? validateTimezone(timezone.trim());
     setError(problem);
     if (problem) return;
     setBusy(true);
     try {
-      await api.saveUnits([0, 1].map((i) => ({ host: (hosts[i] ?? "").trim(), port: Number(ports[i]) })));
+      await api.saveSettings(
+        [0, 1].map((i) => ({ host: (hosts[i] ?? "").trim(), port: Number(ports[i]) })),
+        timezone.trim(),
+      );
       setRestarting(true);
     } catch (err) {
       setError(message(err));
@@ -159,7 +170,7 @@ function Units() {
     return (
       <section class="card" role="status">
         <h2>Ventilation units</h2>
-        <p>Saved. The controller restarts to use the new addresses; this page reloads in a few seconds.</p>
+        <p>Saved. The controller restarts to use the new settings; this page reloads in a few seconds.</p>
       </section>
     );
   }
@@ -199,8 +210,19 @@ function Units() {
           </div>
         );
       })}
+      <p class="muted small">Leave an address empty if you don't use that unit.</p>
+      <label>
+        Time zone (POSIX TZ)
+        <input
+          autocapitalize="none"
+          spellcheck={false}
+          value={timezone}
+          onInput={(e) => setTimezone(e.currentTarget.value)}
+        />
+      </label>
       <p class="muted small">
-        Leave an address empty if you don't use that unit. Saving restarts the controller (about 10 seconds).
+        Romania: EET-2EEST,M3.5.0/3,M10.5.0/4. Used for the clock and, later, the schedules. Saving restarts the
+        controller (about 10 seconds).
       </p>
       {config && (
         <p class="muted small">
@@ -535,5 +557,79 @@ function Firmware() {
         {uploading ? "Installing…" : "Install"}
       </button>
     </form>
+  );
+}
+
+function Backup() {
+  const [error, setError] = useState<string | null>(null);
+  const [ok, setOk] = useState<string | null>(null);
+  const [restarting, setRestarting] = useState(false);
+
+  useEffect(() => {
+    if (!restarting) return undefined;
+    const timer = setTimeout(() => location.reload(), RESTART_RELOAD_MS);
+    return () => clearTimeout(timer);
+  }, [restarting]);
+
+  const exportNow = async () => {
+    setError(null);
+    try {
+      const config = await api.exportConfig();
+      downloadText(`atrea-config-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(config, null, 2));
+      setOk("Downloaded. The file holds the unit addresses and the time zone; no passwords.");
+    } catch (err) {
+      setError(message(err));
+    }
+  };
+
+  const importFile = async (file: File | undefined) => {
+    if (!file) return;
+    setError(null);
+    setOk(null);
+    let config: unknown;
+    try {
+      config = JSON.parse(await file.text());
+    } catch {
+      setError("This file is not a configuration export (not JSON).");
+      return;
+    }
+    if (!confirm("Replace the unit addresses and time zone with the ones in this file? The controller restarts.")) return;
+    try {
+      await api.importConfig(config);
+      setRestarting(true);
+    } catch (err) {
+      setError(message(err));
+    }
+  };
+
+  if (restarting) {
+    return (
+      <section class="card" role="status">
+        <h2>Backup</h2>
+        <p>Imported. The controller restarts with these settings; this page reloads in a few seconds.</p>
+      </section>
+    );
+  }
+
+  return (
+    <section class="card form">
+      <h2>Backup</h2>
+      <p class="muted small">
+        Export the settings to a file, and import them on a new or reset controller. Wi-Fi and accounts are not
+        included: they are set up on the device.
+      </p>
+      <button type="button" onClick={() => void exportNow()}>
+        Export settings
+      </button>
+      <label>
+        Import a settings file
+        <input
+          type="file"
+          accept=".json,application/json"
+          onChange={(e) => void importFile(e.currentTarget.files?.[0])}
+        />
+      </label>
+      <Status error={error} ok={ok} />
+    </section>
   );
 }

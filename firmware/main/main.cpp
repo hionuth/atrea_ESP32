@@ -8,6 +8,7 @@
 #include "atrea/app/health.hpp"
 #include "atrea/platform/button.hpp"
 #include "atrea/platform/config_store.hpp"
+#include "atrea/platform/diagnostics.hpp"
 #include "atrea/platform/ota_update.hpp"
 #include "atrea/platform/state_store.hpp"
 #include "atrea/platform/status_led.hpp"
@@ -171,6 +172,7 @@ void logUnit(std::size_t i, const platform::UnitSnapshot& u) {
 }  // namespace
 
 extern "C" void app_main(void) {
+  platform::startLogCapture();  // first, so the diagnostics page shows the boot log
   logBanner();
   ESP_ERROR_CHECK(platform::initStorage());
   platform::initStateStore();

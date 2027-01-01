@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { parseRoute } from "./app";
 import { Dashboard } from "./components/Dashboard";
+import { Diagnostics } from "./components/Diagnostics";
 import { Login } from "./components/Login";
 import { precheckImage, Settings } from "./components/Settings";
 import { Setup } from "./components/Setup";
@@ -17,6 +18,7 @@ describe("routing", () => {
     expect(parseRoute("")).toEqual({ page: "dashboard" });
     expect(parseRoute("#/unit/x")).toEqual({ page: "dashboard" });
     expect(parseRoute("#/settings")).toEqual({ page: "settings" });
+    expect(parseRoute("#/diagnostics")).toEqual({ page: "diagnostics" });
   });
 });
 
@@ -51,6 +53,8 @@ describe("settings page", () => {
     expect(html).not.toContain("Ventilation units");
     expect(html).not.toContain("Users");
     expect(html).not.toContain("Firmware");
+    expect(html).not.toContain("Backup");
+    expect(html).not.toContain("diagnostics");
   });
 
   it("gives an admin the unit addresses and user management", () => {
@@ -62,6 +66,18 @@ describe("settings page", () => {
     expect(html).toContain("<h2>Users</h2>");
     expect(html).toContain("<h2>Firmware</h2>");
     expect(html).toContain("Allow an older version");
+    expect(html).toContain("Time zone (POSIX TZ)");
+    expect(html).toContain("Export settings");
+    expect(html).toContain('href="#/diagnostics"');
+  });
+});
+
+describe("diagnostics page", () => {
+  it("is for admins only", () => {
+    expect(render(<Diagnostics me={{ username: "guest", role: "viewer" }} />)).toContain("available to admins");
+    const html = render(<Diagnostics me={{ username: "owner", role: "admin" }} />);
+    expect(html).toContain("<h2>Last crash</h2>");
+    expect(html).toContain("<h2>Recent log</h2>");
   });
 });
 

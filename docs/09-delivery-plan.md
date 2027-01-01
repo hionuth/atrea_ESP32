@@ -115,8 +115,10 @@ Deliverables:
 
 - Signed OTA upload with rollback and self-test. Local signing procedure documented. **Done**
   ([ADR-0012](adr/0012-signed-ota-without-secure-boot.md)).
-- Diagnostics: health endpoint, log buffer, core dump download. Audit log.
-- Config export and import. Factory reset.
+- Diagnostics: health endpoint, log buffer, core dump download. **Done** (diagnostics page). The
+  audit log moves to M4, where the first control actions arrive.
+- Config export and import. Factory reset. **Done** (Settings → Backup; factory reset with the
+  button since M2).
 - `tools/local-ca` and the user guide (`docs/user-guide.md`): install, setup, phone
   certificate, Tailscale access, troubleshooting.
 - Security test checklist from [07-security.md](07-security.md#security-testing-before-each-release) run and recorded.

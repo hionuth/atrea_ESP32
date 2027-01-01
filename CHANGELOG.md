@@ -52,6 +52,13 @@ All notable changes are recorded here. The format follows
   only after 60 s of healthy running and otherwise rolls back within 5 minutes. Signing tools in
   `tools/signing` (key outside the repository); CI images carry a throwaway key.
 - Firmware version 0.2.0 (`firmware/version.txt`).
+- Settings → Backup (M3): export the unit addresses and time zone to a JSON file and import them
+  on a new or reset controller (no Wi-Fi, no accounts in the file). The time zone can now be set
+  on the Settings page.
+- Diagnostics page (M3, admin): firmware build and slot, reason for the last start, memory,
+  Wi-Fi signal, the newest ~100 log lines from RAM, and the last crash (task, PC, backtrace) with
+  download and delete of the core dump. API: `/api/diag`, `/api/diag/logs`, `/api/diag/coredump`,
+  `/api/config/export`, `/api/config/import`.
 
 ### Fixed
 
