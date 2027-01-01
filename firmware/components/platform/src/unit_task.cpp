@@ -92,7 +92,7 @@ void stopUnitTasks(uint32_t timeoutMs) {
   }
   // A task in the middle of a request finishes it first (bounded by the socket timeout).
   const uint32_t deadline = nowMs() + timeoutMs;
-  for (auto& slot : g_runtime) {
+  for (const auto& slot : g_runtime) {
     while (slot && slot->task != nullptr && !slot->stopped.load() &&
            static_cast<int32_t>(deadline - nowMs()) > 0) {
       vTaskDelay(pdMS_TO_TICKS(20));
