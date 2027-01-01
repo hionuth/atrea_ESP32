@@ -88,7 +88,9 @@ Deliverables:
 - Core: Modbus TCP codec, RD5 decoders and alarm table, poll planner, state model. Unit-tested
   on the host, integration-tested against `rd5-sim`. **Done** (portable core and socket
   transport, end-to-end test against the simulator in CI).
-- Platform: per-unit Modbus tasks with reconnect and backoff, NVS config (encrypted), SNTP.
+- Platform: per-unit Modbus tasks with reconnect and backoff, NVS config, SNTP, status LED,
+  factory-reset button. **Done in code** (not yet run on the device). NVS encryption moves to the
+  L2 decision in M3, because the ESP32 needs flash encryption for it.
 - HTTPS server with a self-signed certificate, authentication (users, roles, lockout, sessions),
   REST endpoints for read-only use, WebSocket deltas.
 - First-time setup via soft-AP (Wi-Fi, admin account, unit IPs).

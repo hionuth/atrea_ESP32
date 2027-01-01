@@ -10,6 +10,7 @@
 #include <string>
 #include <thread>
 
+#include "atrea/app/unit_monitor.hpp"
 #include "atrea/model/unit_state.hpp"
 #include "atrea/poll/planner.hpp"
 #include "atrea/transport/modbus_tcp_client.hpp"
@@ -47,25 +48,23 @@ class SimIntegration : public ::testing::Test {
 
 TEST_F(SimIntegration, PollsEveryBatchAndDecodesTheUnit) {
   transport::ModbusTcpClient client("127.0.0.1", envPort());
-  ASSERT_TRUE(client.connect());
-  poll::PollPlanner planner(envSpacing());
-  model::UnitState state;
-  planner.reset(steadyMs());
-
-  std::size_t polled = 0;
-  while (polled < poll::kBatchCount) {
-    const auto id = planner.next(steadyMs());
-    if (!id) {
-      std::this_thread::sleep_for(std::chrono::milliseconds(planner.msUntilSlot(steadyMs()) + 1));
-      continue;
+  app::UnitMonitor monitor(client, envSpacing());
+  monitor.start(steadyMs());
+  const auto& state = monitor.state();
+  auto allPolled = [&state] {
+    for (const auto& b : poll::allBatches()) {
+      if (!state.hasData(b.id)) {
+        return false;
+      }
     }
-    const auto& b = poll::batch(*id);
-    const auto response = client.read(b.function, b.address, b.count);
-    ASSERT_TRUE(response.ok()) << b.name << ": " << modbus::toString(response.error)
-                               << " exception " << static_cast<int>(response.exceptionCode);
-    (void)model::apply(state, *id, response, steadyMs());
-    ++polled;
+    return true;
+  };
+  const uint32_t deadline = steadyMs() + 30U * envSpacing() + 5000U;
+  while (!allPolled() && static_cast<int32_t>(deadline - steadyMs()) > 0) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(monitor.step(steadyMs())));
   }
+  ASSERT_TRUE(allPolled()) << "last error: " << modbus::toString(state.link.lastError)
+                           << " exception " << static_cast<int>(state.link.lastExceptionCode);
 
   // ecv380 profile: on its weekly programme, Ventilation, 24.0 C requested, zone 1.
   for (auto source : state.control.sources) {

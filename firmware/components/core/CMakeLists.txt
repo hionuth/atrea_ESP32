@@ -4,6 +4,8 @@
 # for the firmware, and as a plain static library for host tests.
 
 set(ATREA_CORE_SRCS
+    "src/app/health.cpp"
+    "src/app/unit_monitor.cpp"
     "src/modbus/codec.cpp"
     "src/model/unit_state.cpp"
     "src/poll/batches.cpp"

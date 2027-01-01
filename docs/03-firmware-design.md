@@ -43,13 +43,10 @@ firmware/
       scheduler/           weekly programs, season selection, Mode A/B logic
       policy/              write allow-list, ranges, rate limiter
     transport/             Modbus TCP client over BSD sockets (POSIX host / lwIP)       (M2 ✓)
-    platform/              ESP-IDF adapters
-      net/                 Wi-Fi, mDNS, SNTP, sockets
-      storage/             NVS (encrypted), config schema and migrations
-      http/                esp_https_server, REST routes, WebSocket
-      auth/                password hashing, sessions, lockout
-      ota/                 esp_https_ota / upload handler, rollback
-      hw/                  LED, button
+    app/                   (in core) UnitMonitor polling loop with backoff, health aggregation (M2 ✓)
+    platform/              ESP-IDF layer: NVS config, Wi-Fi, SNTP, status LED, button,
+                           state store, one task per unit                              (M2 ✓)
+    http/, auth/, ota/     esp_https_server + REST/WebSocket, sessions and lockout, OTA (to come)
   test/host/               GoogleTest suites for components/core
 web/                       PWA source (TypeScript), built and embedded into firmware
 tools/
@@ -143,7 +140,10 @@ UnitState {
 
 ## Storage (NVS)
 
-| Namespace | Content | Encrypted |
+Encryption of NVS requires flash encryption on this chip (hardening level L2, see
+[07-security.md](07-security.md#firmware-integrity)). The "Encrypted" column applies from L2 on.
+
+| Namespace | Content | Encrypted (L2) |
 |-----------|---------|-----------|
 | `wifi` | SSID, passphrase | yes |
 | `auth` | users (name, role, PBKDF2 hash, salt, iterations), session signing key | yes |
@@ -182,8 +182,8 @@ Sizes are final once the first build gives real numbers. The web bundle target i
 
 ## Time
 
-- SNTP with two configurable servers (defaults `pool.ntp.org`, the router), and a POSIX TZ
-  string (default `CET-1CEST,M3.5.0,M10.5.0/3`, configurable).
+- SNTP (`pool.ntp.org` for now, a second server configurable later), and a POSIX TZ string
+  (default `EET-2EEST,M3.5.0/3,M10.5.0/4`, Romania; configurable).
 - If the clock hasn't synced since boot, Mode A keeps the last known setpoints and raises a
   warning. It never acts on a wrong clock.
 - The unit clock (`I0x0004–0x0009`) is shown in the UI, and drift from ESP32 time is flagged.

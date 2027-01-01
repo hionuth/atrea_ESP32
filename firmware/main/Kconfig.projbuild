@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Development defaults only. Real devices are provisioned through the setup access point
+# (later in M2), which stores the values in NVS. Put local values in sdkconfig.local (git-ignored):
+#   idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.local" build
+menu "Atrea controller (development defaults)"
+
+    config ATREA_WIFI_SSID
+        string "Wi-Fi SSID"
+        default ""
+
+    config ATREA_WIFI_PASSWORD
+        string "Wi-Fi password"
+        default ""
+
+    config ATREA_UNIT1_NAME
+        string "Unit 1 name"
+        default "DUPLEX 280 ECV5"
+
+    config ATREA_UNIT1_HOST
+        string "Unit 1 address (empty = disabled)"
+        default ""
+
+    config ATREA_UNIT1_PORT
+        int "Unit 1 Modbus TCP port"
+        range 1 65535
+        default 502
+
+    config ATREA_UNIT2_NAME
+        string "Unit 2 name"
+        default "DUPLEX 380 ECV5"
+
+    config ATREA_UNIT2_HOST
+        string "Unit 2 address (empty = disabled)"
+        default ""
+
+    config ATREA_UNIT2_PORT
+        int "Unit 2 Modbus TCP port"
+        range 1 65535
+        default 502
+
+    config ATREA_POLL_SPACING_MS
+        int "Minimum time between request batches per unit (ms)"
+        range 200 60000
+        default 5000
+        help
+            Atrea requires at least 5000 ms for real RD5 units. Lower values are only for the
+            simulator (tools/rd5-sim --min-batch-interval).
+
+    config ATREA_TIMEZONE
+        string "POSIX time zone"
+        default "EET-2EEST,M3.5.0/3,M10.5.0/4"
+
+endmenu

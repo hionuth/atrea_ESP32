@@ -15,3 +15,7 @@ All notable changes are recorded here. The format follows
 - Firmware core (M2): Modbus TCP codec, RD5 register map and alarm table, poll planner,
   unit state model, and a portable Modbus TCP client over BSD sockets. Tested on the host and
   end to end against the simulator in CI.
+- Firmware platform layer (M2): NVS configuration with Kconfig development defaults, Wi-Fi
+  with reconnect backoff, SNTP, status LED (SK6812), factory-reset button, one polling task per
+  unit. The firmware polls both units and shows their health on the LED. Still monitoring-only:
+  CI fails if any Modbus write code is linked into the image.

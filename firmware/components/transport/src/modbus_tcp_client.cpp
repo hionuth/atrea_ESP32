@@ -72,6 +72,13 @@ ModbusTcpClient::ModbusTcpClient(const char* host, uint16_t port, ClientOptions 
 
 ModbusTcpClient::~ModbusTcpClient() { close(); }
 
+void ModbusTcpClient::setTarget(const char* host, uint16_t port) {
+  close();
+  host_.fill('\0');
+  std::strncpy(host_.data(), host, host_.size() - 1);
+  port_ = port;
+}
+
 void ModbusTcpClient::close() {
   if (fd_ >= 0) {
     ::close(fd_);

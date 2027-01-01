@@ -52,7 +52,7 @@ flowchart LR
 | Area | Tool | Fails the build on |
 |------|------|--------------------|
 | C++ format | clang-format (repo `.clang-format`) | any diff |
-| C++ static analysis | clang-tidy (`bugprone-*`, `cert-*`, `cppcoreguidelines-*` subset, `performance-*`, `readability-*` subset), run on the host build's compile database | any warning in project code |
+| C++ static analysis | clang-tidy (`bugprone-*`, `cert-*`, `cppcoreguidelines-*` subset, `performance-*`, `readability-*` subset), run on the host build's compile database (portable core and transport). ESP32 platform code is covered by the firmware CodeQL job and cppcheck instead | any warning in project code |
 | C/C++ static analysis | cppcheck with `--enable=warning,style,performance,portability` and the MISRA addon in report-only mode | warning and error severities |
 | SAST | CodeQL `security-extended` query suite | any alert of severity ≥ medium |
 | SAST | Semgrep rulesets `p/c`, `p/cpp`, `p/javascript`, `p/typescript`, `p/python`, `p/github-actions`, plus project rules (e.g. "no writes outside WritePolicy") | any ERROR finding |
