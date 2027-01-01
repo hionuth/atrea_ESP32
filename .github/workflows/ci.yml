@@ -30,13 +30,25 @@ jobs:
           cmake -S firmware/test/host -B build/host -G Ninja
           cmake --build build/host
           ctest --test-dir build/host --output-on-failure
+      - name: End-to-end against rd5-sim (strict timing)
+        run: |
+          (cd tools/rd5-sim && python3 -m rd5_sim --unit ecv380 --port 5021 --strict-timing \
+            --min-batch-interval 0.2 --extra-connection replace > "$RUNNER_TEMP/sim.log" 2>&1 &)
+          sleep 1
+          ATREA_SIM_PORT=5021 ATREA_SIM_SPACING_MS=200 \
+            ctest --test-dir build/host -R SimIntegration --output-on-failure
+          echo "Simulator warnings:"; grep WARNING "$RUNNER_TEMP/sim.log" || true
+          if grep -q "violation\|< 0.2 s" "$RUNNER_TEMP/sim.log"; then
+            echo "::error::the poll planner violated the batch-spacing rule"; exit 1
+          fi
       - name: clang-tidy
         run: find firmware/components -name '*.cpp' -exec clang-tidy --quiet -p build/host {} +
       - name: cppcheck
         run: >
           cppcheck --quiet --enable=warning,style,performance,portability --std=c++17
           --error-exitcode=1 --inline-suppr
-          -I firmware/components/core/include firmware/components/core/src
+          -I firmware/components/core/include -I firmware/components/transport/include
+          firmware/components/core/src firmware/components/transport/src
       - name: Coverage (core >= 80 % lines)
         run: |
           cmake -S firmware/test/host -B build/cov -G Ninja -DATREA_SANITIZE=OFF -DATREA_COVERAGE=ON

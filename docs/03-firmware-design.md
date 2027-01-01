@@ -35,12 +35,14 @@
 firmware/
   main/                    app_main, task wiring
   components/
-    core/                  portable C++ — no ESP-IDF includes
-      modbus/              MBAP framing, PDU encode/decode, exceptions
-      rd5/                 register map, decoders, allowed-mode logic
-      model/               UnitState, freshness, change detection
+    core/                  portable C++ — no ESP-IDF includes, no exceptions, no heap in hot paths
+      modbus/              MBAP framing, PDU encode/decode, strict response validation   (M2 ✓)
+      rd5/                 register map, enums, alarm table, temperature decoding        (M2 ✓)
+      poll/                batch definitions and the slot planner                        (M2 ✓)
+      model/               UnitState, decoding per batch, freshness, link health         (M2 ✓)
       scheduler/           weekly programs, season selection, Mode A/B logic
       policy/              write allow-list, ranges, rate limiter
+    transport/             Modbus TCP client over BSD sockets (POSIX host / lwIP)       (M2 ✓)
     platform/              ESP-IDF adapters
       net/                 Wi-Fi, mDNS, SNTP, sockets
       storage/             NVS (encrypted), config schema and migrations
@@ -92,6 +94,12 @@ globals outside the model. The stack sizes are starting estimates, tuned with
   The planner is a slot scheduler: one batch per slot, slots ≥ 5 s apart, so at most 12 batches
   a minute per unit. The groups above use about 10, leaving room for writes. A pending write
   takes the next free slot ahead of polling.
+- **Fixed-rate scheduling:** a batch's next run counts from when it was *due*, not when it ran,
+  so waiting for a free slot doesn't stretch intervals. A batch that falls a whole interval
+  behind restarts from now.
+- **Spacing survives reconnects:** the 5 s rule applies to the unit, so `reset()` after a
+  reconnect keeps the time of the last slot. (Found by the simulator integration test: a second
+  client process starting right after the first broke the rule.)
 - **Write jobs** go through the write policy (below), then run as *write, then (if needed)
   control-source write, then read-back* in separate slots. A job has a 30 s deadline, after which
   it is reported as failed.

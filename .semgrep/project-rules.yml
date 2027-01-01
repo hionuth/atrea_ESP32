@@ -11,8 +11,9 @@ rules:
       include:
         - firmware/
       exclude:
-        - firmware/components/core/policy/
-        - firmware/components/core/modbus/
+        - firmware/components/core/src/policy/
+        - firmware/components/core/src/modbus/
+        - firmware/components/transport/
         - firmware/test/
     pattern-either:
       - pattern: $X.writeSingleRegister(...)
