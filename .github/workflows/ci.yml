@@ -41,8 +41,10 @@ jobs:
           if grep -q "violation\|< 0.2 s" "$RUNNER_TEMP/sim.log"; then
             echo "::error::the poll planner violated the batch-spacing rule"; exit 1
           fi
-      - name: clang-tidy
-        run: find firmware/components -name '*.cpp' -exec clang-tidy --quiet -p build/host {} +
+      - name: clang-tidy (core and transport; platform code is covered by CodeQL firmware + cppcheck)
+        run: >
+          find firmware/components/core firmware/components/transport -name '*.cpp'
+          -exec clang-tidy --quiet -p build/host {} +
       - name: cppcheck
         run: >
           cppcheck --quiet --enable=warning,style,performance,portability --std=c++17
