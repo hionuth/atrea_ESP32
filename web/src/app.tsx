@@ -1,12 +1,81 @@
 // SPDX-License-Identifier: Apache-2.0
-import { formatTemperature } from "./format";
+import { useCallback, useEffect, useState } from "preact/hooks";
 
-/** M0 placeholder. Real screens arrive in M2 (see docs/06-web-api-and-ui.md). */
+import { api } from "./api";
+import { Dashboard } from "./components/Dashboard";
+import { Header } from "./components/Header";
+import { Login } from "./components/Login";
+import { UnitDetail } from "./components/UnitDetail";
+import { formatUptime } from "./format";
+import { type LiveStatus, startLive } from "./live";
+import type { Health, Me, Unit } from "./types";
+
+export type Route = { page: "dashboard" } | { page: "unit"; id: number };
+
+export function parseRoute(hash: string): Route {
+  const m = /^#\/unit\/(\d+)$/.exec(hash);
+  return m ? { page: "unit", id: Number(m[1]) } : { page: "dashboard" };
+}
+
+function useRoute(): Route {
+  const [route, setRoute] = useState(() => parseRoute(location.hash));
+  useEffect(() => {
+    const onHash = () => setRoute(parseRoute(location.hash));
+    addEventListener("hashchange", onHash);
+    return () => removeEventListener("hashchange", onHash);
+  }, []);
+  return route;
+}
+
 export function App() {
+  const [me, setMe] = useState<Me | null | undefined>(undefined); // undefined = checking
+  const [units, setUnits] = useState<Unit[] | null>(null);
+  const [live, setLive] = useState<LiveStatus>("connecting");
+  const [health, setHealth] = useState<Health | null>(null);
+  const route = useRoute();
+
+  const signedOut = useCallback(() => {
+    setMe(null);
+    setUnits(null);
+  }, []);
+
+  useEffect(() => {
+    // Not signed in (401) or unreachable: show sign-in, which reports connection problems.
+    api.me().then(setMe, () => setMe(null));
+  }, []);
+
+  useEffect(() => {
+    if (!me) return undefined;
+    api.health().then(setHealth, () => setHealth(null));
+    return startLive({ onUnits: setUnits, onStatus: setLive, onUnauthorized: signedOut, fetchUnits: api.units });
+  }, [me, signedOut]);
+
+  if (me === undefined) return <p class="muted center">Loading…</p>;
+  if (me === null) return <Login onSignedIn={setMe} />;
+
+  const signOut = async () => {
+    try {
+      await api.logout();
+    } finally {
+      signedOut();
+    }
+  };
+
   return (
-    <main>
-      <h1>Atrea</h1>
-      <p>Controller UI skeleton. Sample reading: {formatTemperature(14.3)}</p>
-    </main>
+    <>
+      <Header me={me} live={live} onSignOut={signOut} />
+      <main class="content">
+        {route.page === "unit" ? (
+          <UnitDetail unit={units?.find((u) => u.id === route.id)} />
+        ) : (
+          <Dashboard units={units} />
+        )}
+      </main>
+      {health && (
+        <footer class="muted small center">
+          Firmware {health.firmware} · up {formatUptime(health.uptime_s)} · Wi-Fi {health.rssi} dBm
+        </footer>
+      )}
+    </>
   );
 }

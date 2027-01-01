@@ -44,7 +44,7 @@ jobs:
       - name: clang-tidy (portable components; platform code is covered by CodeQL firmware + cppcheck)
         run: >
           find firmware/components/core firmware/components/transport firmware/components/crypto
-          firmware/components/webapi -name '*.cpp'
+          firmware/components/webapi firmware/components/webui -name '*.cpp' -not -path '*/generated/*'
           -exec clang-tidy --quiet -p build/host {} +
       - name: cppcheck
         run: >
@@ -62,8 +62,8 @@ jobs:
           --suppress=missingIncludeSystem --suppress=unknownMacro
           -I firmware/components/core/include -I firmware/components/transport/include
           -I firmware/components/platform/include -I firmware/components/crypto/include
-          -I firmware/components/webapi/include
-          firmware/components/platform/src firmware/main
+          -I firmware/components/webapi/include -I firmware/components/webui/include
+          firmware/components/platform/src firmware/components/webui/src firmware/main
       - name: Coverage (portable components >= 80 % lines)
         run: |
           cmake -S firmware/test/host -B build/cov -G Ninja -DATREA_SANITIZE=OFF -DATREA_COVERAGE=ON
@@ -74,6 +74,7 @@ jobs:
 
   firmware:
     name: Firmware build (ESP-IDF)
+    needs: web  # embeds the web app built there
     runs-on: ubuntu-24.04
     container:
       image: espressif/idf:v5.5.7@sha256:aa17bee083eb2dddc80b9e42303da1b37c2339cec539fcb38ebf32c5c3e5cafe
@@ -84,11 +85,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: webui-assets
+          path: firmware/components/webui/generated
       - name: Build
         working-directory: firmware
         run: |
           source "$IDF_PATH/export.sh" >/dev/null
-          idf.py set-target esp32 build
+          idf.py set-target esp32 build 2>&1 | tee build.log
+          if grep -q "embedding the placeholder page" build.log; then
+            echo "::error::the web app was not embedded"; exit 1
+          fi
       - name: Size budget (app <= 90 % of the 1.75 MB OTA slot)
         working-directory: firmware
         run: |
@@ -164,6 +172,14 @@ jobs:
       - run: npm run build
       - run: npm run size
       - run: npm audit --audit-level=high
+      - name: Embed the web app for the firmware
+        run: node scripts/embed.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: webui-assets
+          path: firmware/components/webui/generated/assets.cpp
+          if-no-files-found: error
+          retention-days: 7
 
   python-tools:
     name: Python tools (${{ matrix.tool }})

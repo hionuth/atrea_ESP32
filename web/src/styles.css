@@ -1,0 +1,105 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* No inline styles anywhere: the device's Content-Security-Policy forbids them. */
+:root {
+  color-scheme: light dark;
+  --bg: #f4f6f8;
+  --card: #ffffff;
+  --text: #17202a;
+  --muted: #5d6d7e;
+  --line: #dde3e9;
+  --accent: #1f6feb;
+  --ok: #1a7f37;
+  --warn: #b7791f;
+  --alarm: #cf222e;
+  --off: #8c959f;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 16px;
+  line-height: 1.4;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1117;
+    --card: #161b22;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --line: #30363d;
+    --accent: #58a6ff;
+    --ok: #3fb950;
+    --warn: #d29922;
+    --alarm: #f85149;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); }
+a { color: var(--accent); text-decoration: none; }
+h1, h2 { margin: 0; }
+h1 { font-size: 1.4rem; }
+h2 { font-size: 1.05rem; }
+.muted { color: var(--muted); }
+.small { font-size: 0.85rem; }
+.center { text-align: center; }
+.error { color: var(--alarm); margin: 0; }
+
+.topbar {
+  position: sticky; top: 0; z-index: 1;
+  display: flex; align-items: center; gap: 0.75rem;
+  padding: 0.6rem 1rem; background: var(--card); border-bottom: 1px solid var(--line);
+}
+.brand { font-weight: 700; font-size: 1.15rem; color: var(--text); }
+.spacer { flex: 1; }
+.user { font-size: 0.9rem; }
+button {
+  font: inherit; min-height: 44px; padding: 0 1.2rem; border: 0; border-radius: 10px;
+  background: var(--accent); color: #fff; font-weight: 600; cursor: pointer;
+}
+button:disabled { opacity: 0.6; }
+button.link { background: none; color: var(--accent); padding: 0 0.25rem; min-height: 44px; }
+
+.dot { display: inline-block; width: 0.6rem; height: 0.6rem; border-radius: 50%; margin-right: 0.4rem; background: var(--off); }
+.live { display: inline-flex; align-items: center; font-size: 0.85rem; color: var(--muted); }
+.live-live .dot { background: var(--ok); }
+.live-polling .dot, .live-connecting .dot { background: var(--warn); }
+.live-offline .dot { background: var(--alarm); }
+
+.content { max-width: 60rem; margin: 0 auto; padding: 1rem; }
+.grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); }
+.card {
+  display: block; background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+  padding: 1rem; color: var(--text);
+}
+.unit-card { border-left-width: 5px; }
+.unit-card.status-ok { border-left-color: var(--ok); }
+.unit-card.status-warning { border-left-color: var(--warn); }
+.unit-card.status-alarm { border-left-color: var(--alarm); }
+.unit-card.status-offline, .unit-card.status-disabled { border-left-color: var(--off); }
+.card-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.badge { display: inline-flex; align-items: center; font-size: 0.85rem; white-space: nowrap; }
+.badge.status-ok .dot { background: var(--ok); }
+.badge.status-warning .dot { background: var(--warn); }
+.badge.status-alarm .dot { background: var(--alarm); }
+.headline { display: flex; align-items: center; gap: 0.8rem; margin: 0.8rem 0; }
+.big { font-size: 2.4rem; font-weight: 700; }
+.temps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; margin: 0 0 0.5rem; }
+.temps dt { font-size: 0.8rem; color: var(--muted); }
+.temps dd { margin: 0; font-weight: 600; }
+
+.detail { display: grid; gap: 1rem; }
+.detail .card h2 { margin-bottom: 0.5rem; }
+.back { display: inline-block; min-height: 44px; line-height: 44px; }
+.rows { margin: 0; }
+.row { display: flex; justify-content: space-between; gap: 1rem; padding: 0.5rem 0; border-top: 1px solid var(--line); }
+.row:first-child { border-top: 0; }
+.row dt { color: var(--muted); }
+.row dd { margin: 0; text-align: right; }
+.alarms { margin: 0; padding-left: 1.1rem; }
+.alarm-alarm strong { color: var(--alarm); }
+.alarm-warning strong { color: var(--warn); }
+
+.login { min-height: 100vh; display: grid; place-items: center; padding: 1rem; }
+.login-card { width: min(22rem, 100%); display: grid; gap: 0.9rem; }
+.login-card label { display: grid; gap: 0.3rem; font-size: 0.9rem; }
+.login-card input {
+  font: inherit; min-height: 44px; padding: 0 0.75rem; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--bg); color: var(--text);
+}
+footer { padding: 1.5rem 1rem 2rem; }

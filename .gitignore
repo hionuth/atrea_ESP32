@@ -34,3 +34,6 @@ firmware/main/dev_secrets.h
 
 # Local development values (Wi-Fi, unit addresses) — never committed
 firmware/sdkconfig.local
+
+# Generated from web/dist by web/scripts/embed.mjs
+firmware/components/webui/generated/
