@@ -214,6 +214,36 @@ TEST_F(ApiTest, SettingsAnswer503WithoutAHandler) {
   EXPECT_EQ(call(Method::kGet, "/api/config", admin).status, 503);
 }
 
+TEST_F(SettingsTest, FirmwareUploadNeedsAnAdminAndTheCsrfHeader) {
+  auto authorize = [this](std::string_view cookie, bool csrf) {
+    std::vector<char> buffer(1024);
+    Response res(buffer.data(), buffer.size());
+    Request req;
+    req.method = Method::kPost;
+    req.path = "/api/ota";
+    req.cookieHeader = cookie;
+    req.requestedWith = csrf ? kCsrfHeaderValue : "";
+    req.nowS = 1000;
+    const bool ok = api.authorizeUpload(req, res);
+    return ok ? 0 : res.status;
+  };
+  const std::string admin = loginCookie();
+  const std::string viewer = loginCookie("guest", kViewerPass);
+  EXPECT_EQ(authorize(admin, true), 0);
+  EXPECT_EQ(authorize(admin, false), 403);
+  EXPECT_EQ(authorize(viewer, true), 403);
+  EXPECT_EQ(authorize("", true), 401);
+  EXPECT_EQ(authorize("sid=forged", true), 401);
+  class NoSetup final : public SetupHandler {
+    std::size_t scan(WifiNetwork* /*out*/, std::size_t /*max*/) override { return 0; }
+    bool submit(const SetupConfig& /*c*/, uint32_t& /*r*/) override { return false; }
+    SetupConfirmation::Status confirmation() override { return {}; }
+    SetupSaved saved() override { return {}; }
+  } setup;
+  api.enableSetup(&setup, true);  // Wi-Fi fallback: no updates
+  EXPECT_EQ(authorize(admin, true), 409);
+}
+
 // ----- role matrix -----------------------------------------------------------------------------
 
 enum class Need : uint8_t { kSession, kAdmin };

@@ -45,6 +45,14 @@ All notable changes are recorded here. The format follows
   the app (`tools/api-spec`). A role-matrix test checks every signed-in route as anonymous,
   viewer and admin.
 
+- Firmware updates over Wi-Fi (M3, ADR-0012): Settings → Firmware uploads a signed image with a
+  progress bar. The controller refuses files that aren't its firmware, other projects' images and
+  older versions (unless allowed) before writing, checks the ECDSA signature against the key
+  built into the running firmware, and restarts into the new version. A new version keeps itself
+  only after 60 s of healthy running and otherwise rolls back within 5 minutes. Signing tools in
+  `tools/signing` (key outside the repository); CI images carry a throwaway key.
+- Firmware version 0.2.0 (`firmware/version.txt`).
+
 ### Fixed
 
 - Found in the first setup on the device: the "waiting for the button" response (202) was sent as

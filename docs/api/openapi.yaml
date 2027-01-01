@@ -17,10 +17,12 @@ info:
     * **Errors** are RFC 9457 problem documents (`application/problem+json`).
     * **Setup mode:** a device without Wi-Fi settings or accounts (or in the Wi-Fi fallback)
       answers only the `/api/setup/*` routes; everything else returns 409.
-    * **Live updates:** `GET /ws` (WebSocket, session cookie) pushes `{"type":"snapshot",
+    * **Live updates:** `GET /api/ws` (WebSocket, session cookie) pushes `{"type":"snapshot",
       "units":[Unit, Unit]}` whenever a unit's state changes.
 
     Monitoring only in this version: no route writes to the ventilation units.
+
+    Any restart (settings, firmware update) ends all sessions: they are kept in RAM only.
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -122,6 +124,18 @@ paths:
               schema: { $ref: "#/components/schemas/Unit" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/ws:
+    get:
+      tags: [units]
+      summary: Live updates (WebSocket)
+      description: |
+        Upgrades to a WebSocket when the session cookie is valid. The server sends
+        `{"type":"snapshot","units":[Unit, Unit]}` on connect and whenever a unit changes;
+        messages from the client are ignored.
+      responses:
+        "101": { description: Switching to the WebSocket protocol. }
+        "401": { description: No valid session; the upgrade is refused. }
 
   /api/health:
     get:
@@ -294,6 +308,46 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /api/ota:
+    post:
+      tags: [settings]
+      summary: Install a firmware update (admin)
+      description: |
+        The body is the signed app image (ADR-0012). The header is checked first (ESP32 app image,
+        this project, version not older unless `allow_downgrade=1`, fits the update slot); the
+        signature is checked when the upload completes. On success the controller restarts into
+        the new firmware about 3 s later; the new firmware keeps itself only if it passes a
+        self-test within 5 minutes, otherwise it rolls back. Sessions end with the restart.
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - name: allow_downgrade
+          in: query
+          required: false
+          schema: { type: string, enum: ["1"] }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "200":
+          description: Verified and set as the next boot image; restarting.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, restart_in_s]
+                properties:
+                  version: { type: string }
+                  restart_in_s: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: Older than the running firmware (see `allow_downgrade`), or setup mode.
+          content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
         "500": { $ref: "#/components/responses/ServerError" }
 
   /api/setup/status:

@@ -71,4 +71,12 @@ menu "Atrea controller (development defaults)"
             about 0.6 s per sign-in. Sign-ins run in the web server task, so this also bounds how
             long a wrong password blocks it.
 
+    config ATREA_OTA_SELFTEST_FAIL
+        bool "Development: make the post-update self-test fail (tests the rollback)"
+        default n
+        help
+            An image built with this option never passes the self-test after an over-the-air
+            update, so the bootloader returns to the previous firmware 5 minutes after boot.
+            Only for testing the rollback; never in a release.
+
 endmenu

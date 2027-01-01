@@ -21,8 +21,19 @@ CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 CONFIG_COMPILER_STACK_CHECK_MODE_STRONG=y
 CONFIG_COMPILER_OPTIMIZATION_SIZE=y
 
-# Signed images, NVS encryption, Secure Boot V2 and flash encryption are enabled
-# in later milestones (M2/M3) once keys and the chip revision are settled.
+# Signed updates (ADR-0012): an over-the-air image must carry an ECDSA P-256 signature that matches
+# the public key built into the running firmware. The build doesn't sign: release images are
+# signed locally (tools/signing). The public key comes from keys/verification_key.bin (git-ignored;
+# CI makes a throwaway one). The bootloader doesn't check signatures: without secure boot, whoever
+# can flash over USB can replace the bootloader too, so it would only complicate USB flashing.
+CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT=y
+CONFIG_SECURE_SIGNED_APPS_ECDSA_SCHEME=y
+CONFIG_SECURE_SIGNED_ON_UPDATE_NO_SECURE_BOOT=y
+# CONFIG_SECURE_SIGNED_ON_BOOT_NO_SECURE_BOOT is not set
+# CONFIG_SECURE_BOOT_BUILD_SIGNED_BINARIES is not set
+CONFIG_SECURE_BOOT_VERIFICATION_KEY="keys/verification_key.bin"
+
+# NVS encryption, Secure Boot and flash encryption: the L2 decision (docs/07-security.md).
 
 # Web server (HTTPS + WebSocket), see docs/06-web-api-and-ui.md
 CONFIG_ESP_HTTPS_SERVER_ENABLE=y

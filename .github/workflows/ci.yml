@@ -93,6 +93,7 @@ jobs:
         working-directory: firmware
         run: |
           source "$IDF_PATH/export.sh" >/dev/null
+          ../tools/signing/ci-throwaway-key.sh
           idf.py set-target esp32 build 2>&1 | tee build.log
           if grep -q "embedding the placeholder page" build.log; then
             echo "::error::the web app was not embedded"; exit 1

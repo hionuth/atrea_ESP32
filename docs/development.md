@@ -90,6 +90,36 @@ Notes from the first bring-up:
   `esptool --port … --baud 115200 read-flash 0 0x400000 original-flash-backup.bin`.
   To restore: `esptool --port … --baud 115200 write-flash 0 original-flash-backup.bin`.
 
+### Signing key and over-the-air updates
+
+Updates from the web app must be signed ([ADR-0012](adr/0012-signed-ota-without-secure-boot.md)).
+Once per installation, create the key:
+
+```bash
+tools/signing/new-key.sh
+```
+
+It writes the private key to `~/.atrea/ota-signing-key.pem` (readable only by you; **back it
+up**, for example in your password manager) and the public key to
+`firmware/keys/verification_key.bin`, which every firmware build needs (git-ignored). Running it
+again keeps the existing key and only rewrites the public key, for example on a new clone.
+
+Flashing over USB needs no signature. For an update over Wi-Fi, build as above, then sign:
+
+```bash
+tools/signing/sign.sh firmware/build/atrea_controller.bin
+# -> firmware/build/atrea_controller-signed.bin
+```
+
+In the app: **Settings → Firmware**, choose the `-signed.bin` file, **Install**. The controller
+checks the header first (project, version not older unless "allow an older version" is ticked),
+writes the image to the spare slot, checks the signature, and restarts into it (about 15 s for
+the upload). The new firmware keeps itself after 60 s of healthy running; otherwise it returns to
+the previous version within 5 minutes. Versions come from `firmware/version.txt`.
+
+To test the rollback, build an image with `CONFIG_ATREA_OTA_SELFTEST_FAIL=y` and a higher
+version, sign and install it: it runs for 5 minutes, then the previous firmware comes back.
+
 For `idf.py flash monitor` instead, install ESP-IDF v5.5.7 natively
 ([Espressif guide](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32/get-started/)), then:
 

@@ -19,6 +19,9 @@ esp_err_t initWebServer(const DeviceConfig& config);
 /// is not started.
 esp_err_t startWebServer(bool setupMode);
 
+/// True once the HTTPS server is running (part of the firmware self-test after an update).
+[[nodiscard]] bool webServerRunning();
+
 /// Wi-Fi fallback: switches the API into setup mode (admin fields optional) or back.
 void openSetupFallback();
 void closeSetupFallback();

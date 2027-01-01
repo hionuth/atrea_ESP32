@@ -148,6 +148,10 @@ class Api {
   void disableSetup() { setup_.store(nullptr); }
   [[nodiscard]] bool inSetupMode() const { return setup_.load() != nullptr; }
 
+  /// For uploads the server streams itself (firmware): CSRF header, normal mode, admin session.
+  /// Returns false and fills `response` with the problem otherwise. `request.body` is ignored.
+  [[nodiscard]] bool authorizeUpload(const Request& request, Response& response);
+
   /// For the WebSocket handshake: the session behind a Cookie header, if valid.
   [[nodiscard]] std::optional<SessionInfo> authenticate(std::string_view cookieHeader,
                                                         uint32_t nowS);
@@ -194,6 +198,10 @@ class Api {
 /// the server can't silently turn an unmapped status into another one (found on the device:
 /// 202 was sent as "500 Internal Server Error").
 [[nodiscard]] const char* statusLine(int status);
+
+/// RFC 9457 problem response, for handlers outside the API (firmware upload).
+void problemResponse(Response& response, int status, std::string_view title,
+                     std::string_view detail = {});
 
 /// Serializes one unit (shared by the REST API and WebSocket snapshots).
 void writeUnit(JsonWriter& json, const UnitView& unit);

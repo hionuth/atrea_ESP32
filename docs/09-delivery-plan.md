@@ -109,11 +109,12 @@ Acceptance:
 - [ ] The ESP32 issues no Modbus write function codes at all in this release (checked by a test
       against the simulator, which logs and fails on any write).
 
-## M3 — Operations and hardening, release v1.0 (M) → **Phase 1 complete**
+## M3 — Operations and hardening, release v1.0 (M) → **Phase 1 complete** — *in progress*
 
 Deliverables:
 
-- Signed OTA upload with rollback and self-test. Local signing procedure documented.
+- Signed OTA upload with rollback and self-test. Local signing procedure documented. **Done**
+  ([ADR-0012](adr/0012-signed-ota-without-secure-boot.md)).
 - Diagnostics: health endpoint, log buffer, core dump download. Audit log.
 - Config export and import. Factory reset.
 - `tools/local-ca` and the user guide (`docs/user-guide.md`): install, setup, phone
@@ -124,7 +125,9 @@ Deliverables:
 
 Acceptance:
 
-- [ ] OTA rejects unsigned, wrong-project and downgrade images. A bad image rolls back.
+- [x] OTA rejects unsigned, wrong-project and downgrade images. A bad image rolls back. (On the
+      ATOM Lite: unsigned, wrong-key and older images refused; a self-test failure rolled back.
+      Wrong-project images: host tests.)
 - [ ] Security checklist passed. TLS scan shows no weak protocols or ciphers.
 
 ## M4 — Power control, release v1.1 (M) → **Phase 2 complete**

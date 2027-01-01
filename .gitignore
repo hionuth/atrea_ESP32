@@ -40,3 +40,8 @@ firmware/components/webui/generated/
 
 # Local setup-mode test build (no Wi-Fi or admin defaults)
 firmware/sdkconfig.setuptest
+
+# Firmware signing (ADR-0012): the build's public key is generated per machine; private keys
+# never live in the repository.
+firmware/keys/
+*signing-key*.pem
