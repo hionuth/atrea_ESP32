@@ -249,7 +249,7 @@ SessionToken SessionManager::create(std::string_view user, Role role, uint32_t n
   // Reuse an expired or free slot, otherwise evict the oldest session.
   auto* free = std::find_if(slots_.begin(), slots_.end(),
                             [nowS](const Slot& s) { return !s.used || expired(s, nowS); });
-  Slot* target = free != slots_.end() ? &*free : nullptr;
+  Slot* target = free != slots_.end() ? free : nullptr;
   if (target == nullptr) {
     target = &*std::min_element(slots_.begin(), slots_.end(), [](const Slot& a, const Slot& b) {
       return a.createdS < b.createdS;
@@ -315,7 +315,7 @@ const LoginThrottle::Entry* LoginThrottle::find(uint32_t address) const {
   const auto* const it = std::find_if(entries_.begin(), entries_.end(), [address](const Entry& e) {
     return e.used && e.address == address;
   });
-  return it != entries_.end() ? &*it : nullptr;
+  return it != entries_.end() ? it : nullptr;
 }
 
 uint32_t LoginThrottle::retryAfter(uint32_t address, uint32_t nowS) const {
@@ -345,7 +345,7 @@ void LoginThrottle::recordFailure(uint32_t address, uint32_t nowS) {
   ++globalFailures_;
   auto* found = std::find_if(entries_.begin(), entries_.end(),
                              [address](const Entry& e) { return e.used && e.address == address; });
-  Entry* target = found != entries_.end() ? &*found : nullptr;
+  Entry* target = found != entries_.end() ? found : nullptr;
   if (target == nullptr) {  // new address: take a free entry or the least recent one
     target =
         &*std::min_element(entries_.begin(), entries_.end(), [](const Entry& a, const Entry& b) {

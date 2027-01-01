@@ -74,6 +74,12 @@ class DataSource {
 inline constexpr std::string_view kSessionCookie = "sid";
 inline constexpr std::string_view kCsrfHeaderValue = "atrea-ui";
 inline constexpr std::size_t kMaxBodySize = 8192;
+inline constexpr std::size_t kMaxJsonDepth = 8;
+
+/// Deepest nesting of arrays/objects in `json` (brackets inside strings ignored). cJSON parses
+/// recursively; bodies deeper than kMaxJsonDepth are refused before parsing so a small request
+/// can't exhaust the server task's stack.
+[[nodiscard]] std::size_t jsonNestingDepth(std::string_view json);
 
 class Api {
  public:

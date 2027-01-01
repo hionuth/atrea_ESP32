@@ -214,6 +214,24 @@ TEST_F(ApiTest, LogoutRevokesSession) {
   EXPECT_EQ(call(Method::kGet, "/api/me", cookie).status, 401);
 }
 
+TEST_F(ApiTest, DeeplyNestedJsonRejectedBeforeParsing) {
+  // ~1000 levels fit in 2 KB and would recurse deep enough to overflow the server task stack.
+  const std::string deep = std::string(1000, '[') + std::string(1000, ']');
+  EXPECT_EQ(call(Method::kPost, "/api/auth/login", {}, deep).status, 400);
+  const std::string quoted =
+      R"({"username":"admin","password":"correct horse battery","x":"[[[[[[[[[[[["})";
+  EXPECT_EQ(call(Method::kPost, "/api/auth/login", {}, quoted).status, 200);  // brackets in strings
+}
+
+TEST(JsonDepth, Counting) {
+  EXPECT_EQ(jsonNestingDepth(""), 0U);
+  EXPECT_EQ(jsonNestingDepth(R"({"a":1})"), 1U);
+  EXPECT_EQ(jsonNestingDepth(R"({"a":[{"b":[]}]})"), 4U);
+  EXPECT_EQ(jsonNestingDepth(R"({"a":"[{\"[\"}"})"), 1U);  // escaped quote inside a string
+  EXPECT_EQ(jsonNestingDepth("]]]"), 0U);                  // unbalanced closers don't underflow
+  EXPECT_EQ(jsonNestingDepth(std::string(kMaxJsonDepth + 1, '[')), kMaxJsonDepth + 1);
+}
+
 TEST_F(ApiTest, OversizedBodyRejected) {
   const std::string big(kMaxBodySize + 1, 'x');
   EXPECT_EQ(call(Method::kPost, "/api/auth/login", {}, big).status, 413);

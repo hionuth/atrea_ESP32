@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "atrea/webapi/api.hpp"
 
+#include <algorithm>
 #include <charconv>
 #include <cstring>
 
@@ -102,6 +103,33 @@ void setSessionCookie(Response& res, std::string_view token, uint32_t maxAgeS) {
 }
 
 }  // namespace
+
+std::size_t jsonNestingDepth(std::string_view json) {
+  std::size_t depth = 0;
+  std::size_t deepest = 0;
+  bool inString = false;
+  bool escaped = false;
+  for (const char c : json) {
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (c == '\\') {
+        escaped = true;
+      } else if (c == '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (c == '"') {
+      inString = true;
+    } else if (c == '{' || c == '[') {
+      deepest = std::max(deepest, ++depth);
+    } else if ((c == '}' || c == ']') && depth > 0) {
+      --depth;
+    }
+  }
+  return deepest;
+}
 
 void writeUnit(JsonWriter& json, const UnitView& u) {
   const auto& s = u.state;
@@ -306,6 +334,10 @@ void Api::login(const Request& req, Response& res) {
   if (wait > 0) {
     res.retryAfterS = wait;
     problem(res, 429, "Too many failed sign-in attempts", "Try again later.");
+    return;
+  }
+  if (jsonNestingDepth(req.body) > kMaxJsonDepth) {
+    problem(res, 400, "JSON nested too deeply");
     return;
   }
   cJSON* root = cJSON_ParseWithLength(req.body.data(), req.body.size());

@@ -104,13 +104,23 @@ jobs:
             echo "::error::Modbus write code is linked into the firmware"; exit 1
           fi
           echo "OK: no Modbus write symbols in the image"
+      - name: Only cJSON's parser is linked (VEX claims in docs/security/triage.md)
+        working-directory: firmware
+        run: |
+          source "$IDF_PATH/export.sh" >/dev/null
+          if xtensa-esp32-elf-nm -C build/atrea_controller.elf | grep -E "cJSONUtils|cJSON_Print|print_string|cJSON_Compare"; then
+            echo "::error::vulnerable cJSON code is linked; update docs/security/triage.md and the VEX file"; exit 1
+          fi
+          echo "OK: no cJSON_Utils, print or compare code in the image"
       - name: SBOM and vulnerability check (esp-idf-sbom)
         working-directory: firmware
         run: |
           source "$IDF_PATH/export.sh" >/dev/null
           pip install --quiet esp-idf-sbom==1.5.0
           esp-idf-sbom create build/project_description.json --output-file build/atrea_controller.spdx
-          esp-idf-sbom check build/atrea_controller.spdx
+          esp-idf-sbom vex update build/atrea_controller.spdx ../security/vex/statements.yaml \
+            --output-file build/atrea_controller.openvex.json
+          esp-idf-sbom check --vex build/atrea_controller.openvex.json build/atrea_controller.spdx
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: firmware-${{ github.sha }}
@@ -120,6 +130,7 @@ jobs:
             firmware/build/bootloader/bootloader.bin
             firmware/build/partition_table/partition-table.bin
             firmware/build/atrea_controller.spdx
+            firmware/build/atrea_controller.openvex.json
           if-no-files-found: error
           retention-days: 30
 
