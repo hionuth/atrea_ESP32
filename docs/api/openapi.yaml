@@ -1,0 +1,655 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# REST API of the Atrea controller firmware. Checked in CI against the firmware's routes
+# (tools/api-spec). Narrative and design: docs/06-web-api-and-ui.md.
+openapi: 3.1.0
+info:
+  title: Atrea controller API
+  version: 0.2.0
+  description: |
+    Local HTTPS API of the ESP32 controller for two Atrea DUPLEX ventilation units.
+
+    * **Sign-in:** `POST /api/auth/login` sets an HttpOnly, Secure, SameSite=Strict session
+      cookie `sid`. Every other route except `/api/setup/*` needs it.
+    * **Roles:** `viewer` reads; `admin` also manages users and settings. Admin-only routes
+      answer 403 to a viewer.
+    * **CSRF:** every POST, PUT and DELETE must carry `X-Requested-With: atrea-ui`, otherwise 403.
+    * **Errors** are RFC 9457 problem documents (`application/problem+json`).
+    * **Setup mode:** a device without Wi-Fi settings or accounts (or in the Wi-Fi fallback)
+      answers only the `/api/setup/*` routes; everything else returns 409.
+    * **Live updates:** `GET /ws` (WebSocket, session cookie) pushes `{"type":"snapshot",
+      "units":[Unit, Unit]}` whenever a unit's state changes.
+
+    Monitoring only in this version: no route writes to the ventilation units.
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+servers:
+  - url: https://atrea.local
+security:
+  - session: []
+
+tags:
+  - name: auth
+  - name: units
+  - name: settings
+  - name: setup
+
+paths:
+  /api/auth/login:
+    post:
+      tags: [auth]
+      summary: Sign in
+      security: []
+      parameters: [{ $ref: "#/components/parameters/Csrf" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string }
+                password: { type: string, format: password }
+      responses:
+        "200":
+          description: Signed in; the response sets the `sid` cookie.
+          headers:
+            Set-Cookie: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /api/auth/logout:
+    post:
+      tags: [auth]
+      summary: Sign out (ends this session)
+      parameters: [{ $ref: "#/components/parameters/Csrf" }]
+      responses:
+        "204": { description: Signed out; the cookie is cleared. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/me:
+    get:
+      tags: [auth]
+      summary: Current user and role
+      responses:
+        "200":
+          description: The signed-in user.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/units:
+    get:
+      tags: [units]
+      summary: Both units
+      responses:
+        "200":
+          description: State of every configured unit slot.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [units]
+                properties:
+                  units:
+                    type: array
+                    items: { $ref: "#/components/schemas/Unit" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/units/{id}:
+    get:
+      tags: [units]
+      summary: One unit
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1, maximum: 2 }
+      responses:
+        "200":
+          description: The unit's state.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Unit" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/health:
+    get:
+      tags: [units]
+      summary: Controller health and version
+      responses:
+        "200":
+          description: Health figures.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/users:
+    get:
+      tags: [settings]
+      summary: List users (admin)
+      responses:
+        "200":
+          description: All accounts (at most 4).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [users]
+                properties:
+                  users:
+                    type: array
+                    maxItems: 4
+                    items: { $ref: "#/components/schemas/UserEntry" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    post:
+      tags: [settings]
+      summary: Add a user (admin)
+      parameters: [{ $ref: "#/components/parameters/Csrf" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password, role]
+              properties:
+                username: { $ref: "#/components/schemas/Username" }
+                password: { $ref: "#/components/schemas/NewPassword" }
+                role: { $ref: "#/components/schemas/Role" }
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserEntry" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/ServerError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/users/{username}:
+    delete:
+      tags: [settings]
+      summary: Delete a user (admin; not yourself)
+      description: The user's sessions end at once.
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Username"
+      responses:
+        "204": { description: Deleted. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /api/users/{username}/password:
+    put:
+      tags: [settings]
+      summary: Set another user's password (admin)
+      description: The user's sessions end at once. For your own password use `/api/users/me/password`.
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Username"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { $ref: "#/components/schemas/NewPassword" }
+      responses:
+        "204": { description: Password set. }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /api/users/me/password:
+    put:
+      tags: [settings]
+      summary: Change your own password (any role)
+      description: |
+        Needs the current password; wrong guesses count against the sign-in throttle. Your other
+        sessions end; this one continues with a new cookie.
+      parameters: [{ $ref: "#/components/parameters/Csrf" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current, new]
+              properties:
+                current: { type: string, format: password }
+                new: { $ref: "#/components/schemas/NewPassword" }
+      responses:
+        "204":
+          description: Changed; the response sets a new `sid` cookie.
+          headers:
+            Set-Cookie: { schema: { type: string } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /api/config:
+    get:
+      tags: [settings]
+      summary: Device settings (admin)
+      responses:
+        "200":
+          description: The Wi-Fi network name and unit addresses; never the Wi-Fi password.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SavedSettings" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    put:
+      tags: [settings]
+      summary: Change the unit addresses (admin)
+      description: Stored at once; the controller restarts about 3 s later to apply them.
+      parameters: [{ $ref: "#/components/parameters/Csrf" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [units]
+              properties:
+                units: { $ref: "#/components/schemas/UnitAddresses" }
+      responses:
+        "202":
+          description: Stored; restarting.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [restart_in_s]
+                properties:
+                  restart_in_s: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /api/setup/status:
+    get:
+      tags: [setup]
+      summary: Setup or normal mode (always answers)
+      security: []
+      responses:
+        "200":
+          description: The mode, so the app shows setup or sign-in.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mode, accounts_exist]
+                properties:
+                  mode: { type: string, enum: [setup, normal] }
+                  accounts_exist:
+                    type: boolean
+                    description: True in the Wi-Fi fallback of a device that was set up before.
+
+  /api/setup/networks:
+    get:
+      tags: [setup]
+      summary: Scan Wi-Fi networks (setup mode)
+      security: []
+      responses:
+        "200":
+          description: Networks, strongest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [networks]
+                properties:
+                  networks:
+                    type: array
+                    items:
+                      type: object
+                      required: [ssid, rssi, open]
+                      properties:
+                        ssid: { type: string }
+                        rssi: { type: integer }
+                        open: { type: boolean }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/setup:
+    post:
+      tags: [setup]
+      summary: Submit the setup (setup mode)
+      description: |
+        Held until the button on the device is pressed within 60 s (ADR-0011). In the Wi-Fi
+        fallback the admin fields may be empty to keep the existing accounts.
+      security: []
+      parameters: [{ $ref: "#/components/parameters/Csrf" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [wifi, admin, units]
+              properties:
+                wifi:
+                  type: object
+                  required: [ssid, password]
+                  properties:
+                    ssid: { type: string, minLength: 1, maxLength: 32 }
+                    password: { type: string, format: password, maxLength: 64 }
+                admin:
+                  type: object
+                  required: [username, password]
+                  properties:
+                    username: { type: string }
+                    password: { type: string, format: password }
+                units: { $ref: "#/components/schemas/UnitAddresses" }
+      responses:
+        "202":
+          description: Waiting for the button.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SetupConfirmation" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /api/setup/confirmation:
+    get:
+      tags: [setup]
+      summary: State of the pending setup submission (setup mode)
+      security: []
+      responses:
+        "200":
+          description: The confirmation state.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SetupConfirmation" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/setup/saved:
+    get:
+      tags: [setup]
+      summary: Saved settings for the Wi-Fi fallback form
+      description: Only in the Wi-Fi fallback. The setup network is open, so no passwords and no user names.
+      security: []
+      responses:
+        "200":
+          description: The saved network name and unit addresses.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SavedSettings" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: sid
+
+  parameters:
+    Csrf:
+      name: X-Requested-With
+      in: header
+      required: true
+      schema: { type: string, const: atrea-ui }
+    Username:
+      name: username
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/Username" }
+
+  responses:
+    BadRequest:
+      description: Invalid request; `detail` says why.
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    Unauthorized:
+      description: Not signed in, or wrong username or password.
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    Forbidden:
+      description: Missing CSRF header, admin role required, or wrong current password.
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    NotFound:
+      description: No such resource (or the route doesn't exist in this mode).
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    Conflict:
+      description: Conflicts with the current state (exists, too many users, yourself, setup waiting).
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    TooManyRequests:
+      description: Too many failed attempts.
+      headers:
+        Retry-After: { schema: { type: integer } }
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    ServerError:
+      description: The change could not be stored; nothing changed.
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    Unavailable:
+      description: Settings are not available on this build.
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+
+    Role:
+      type: string
+      enum: [admin, viewer]
+
+    Username:
+      type: string
+      pattern: "^[A-Za-z0-9._-]{1,31}$"
+      description: '"me" is reserved.'
+
+    NewPassword:
+      type: string
+      format: password
+      minLength: 12
+      maxLength: 64
+      description: Must differ from the username and not be a common password.
+
+    Me:
+      type: object
+      required: [username, role]
+      properties:
+        username: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+
+    UserEntry:
+      type: object
+      required: [username, role]
+      properties:
+        username: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+
+    UnitAddress:
+      type: object
+      required: [host]
+      properties:
+        host:
+          type: string
+          maxLength: 63
+          description: IPv4 address or host name; empty = unit not used.
+        port: { type: integer, minimum: 1, maximum: 65535, default: 502 }
+
+    UnitAddresses:
+      type: array
+      minItems: 2
+      maxItems: 2
+      description: DUPLEX 280 ECV5 first, then DUPLEX 380 ECV5. At least one host.
+      items: { $ref: "#/components/schemas/UnitAddress" }
+
+    SavedSettings:
+      type: object
+      required: [wifi, units]
+      properties:
+        wifi:
+          type: object
+          required: [ssid]
+          properties:
+            ssid: { type: string }
+        units: { $ref: "#/components/schemas/UnitAddresses" }
+
+    SetupConfirmation:
+      type: object
+      required: [state, remaining_s, ssid]
+      properties:
+        state: { type: string, enum: [idle, waiting, confirmed, expired] }
+        remaining_s: { type: integer }
+        ssid: { type: string }
+
+    Temperature:
+      type: [number, "null"]
+      description: Degrees Celsius with one decimal; null when the sensor is missing or faulty.
+
+    ControlSource:
+      type: string
+      enum: [manual, schedule, temporary, unknown]
+
+    Unit:
+      type: object
+      required: [id, name, enabled, online, last_error, age_s, stale, control, sensors, season,
+                 airflow, outputs, config, alarms, clock]
+      properties:
+        id: { type: integer, minimum: 1, maximum: 2 }
+        name: { type: string }
+        enabled: { type: boolean, description: False when no address is configured. }
+        online: { type: boolean }
+        last_error:
+          type: string
+          enum: [ok, invalid request, short frame, bad protocol id, bad length,
+                 transaction id mismatch, unit id mismatch, function code mismatch,
+                 bad byte count, write echo mismatch, modbus exception, timeout, disconnected,
+                 unknown]
+        age_s:
+          type: [integer, "null"]
+          description: Seconds since the last successful poll; null before the first one.
+        stale: { type: boolean, description: Offline, or control values older than 60 s. }
+        control:
+          type: [object, "null"]
+          required: [sources, power, mode, temperature, zone]
+          properties:
+            sources:
+              type: object
+              required: [power, mode, temperature, zone]
+              properties:
+                power: { $ref: "#/components/schemas/ControlSource" }
+                mode: { $ref: "#/components/schemas/ControlSource" }
+                temperature: { $ref: "#/components/schemas/ControlSource" }
+                zone: { $ref: "#/components/schemas/ControlSource" }
+            power: { type: integer, description: Percent. }
+            mode:
+              type: string
+              enum: [off, automatic, ventilation, circulation+ventilation, circulation,
+                     night-precooling, disbalance, overpressure, unknown]
+            temperature: { type: number, description: Requested temperature, °C. }
+            zone: { type: string, enum: [zone1, zone2, both, unknown] }
+        sensors:
+          type: object
+          required: [outdoor, supply, extract, exhaust, indoor, outdoor_average]
+          properties:
+            outdoor: { $ref: "#/components/schemas/Temperature" }
+            supply: { $ref: "#/components/schemas/Temperature" }
+            extract: { $ref: "#/components/schemas/Temperature" }
+            exhaust: { $ref: "#/components/schemas/Temperature" }
+            indoor: { $ref: "#/components/schemas/Temperature" }
+            outdoor_average: { $ref: "#/components/schemas/Temperature" }
+        season:
+          type: [string, "null"]
+          enum: [heating, non-heating, unknown, null]
+        airflow:
+          type: object
+          description: m³/h; 0 where the unit doesn't measure airflow.
+          required: [supply_requested, extract_requested, supply_actual, extract_actual]
+          properties:
+            supply_requested: { type: integer }
+            extract_requested: { type: integer }
+            supply_actual: { type: integer }
+            extract_actual: { type: integer }
+        outputs:
+          type: object
+          required: [m1_mv, m2_mv, heating]
+          properties:
+            m1_mv: { type: integer, description: Supply fan control voltage, mV. }
+            m2_mv: { type: integer, description: Extract fan control voltage, mV. }
+            heating: { type: boolean }
+        config:
+          type: object
+          required: [fan_control, bypass_fitted, circulation_damper, filter_period_days]
+          properties:
+            fan_control:
+              type: [string, "null"]
+              enum: [direct-speed, constant-flow, constant-pressure, external, constant-flow-r5,
+                     unknown, null]
+            bypass_fitted: { type: boolean }
+            circulation_damper: { type: boolean }
+            filter_period_days: { type: integer }
+        alarms:
+          type: array
+          items:
+            type: object
+            required: [id, severity, description]
+            properties:
+              id: { type: string, pattern: "^D1[01][0-9]{3}$", examples: [D11122] }
+              severity: { type: string, enum: [alarm, warning] }
+              description: { type: string }
+        clock:
+          type: [string, "null"]
+          description: The unit's own clock, local time without zone (YYYY-MM-DDTHH:MM:SS).
+          examples: ["2027-01-04T08:30:00"]
+
+    Health:
+      type: object
+      required: [firmware, idf, uptime_s, free_heap, min_free_heap, rssi, time_synced, units]
+      properties:
+        firmware: { type: string }
+        idf: { type: string }
+        uptime_s: { type: integer }
+        free_heap: { type: integer }
+        min_free_heap: { type: integer }
+        rssi: { type: integer, description: Wi-Fi signal, dBm. }
+        time_synced: { type: boolean }
+        units:
+          type: array
+          items:
+            type: object
+            required: [id, enabled, online, last_error, decode_errors]
+            properties:
+              id: { type: integer }
+              enabled: { type: boolean }
+              online: { type: boolean }
+              last_error: { type: string }
+              decode_errors: { type: integer }

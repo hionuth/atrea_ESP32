@@ -29,8 +29,9 @@
 2. All other `/api/*` calls need the cookie. State-changing calls (`POST/PUT/DELETE`) also need
    the header `X-Requested-With: atrea-ui` as a CSRF defence in depth.
 3. `POST /api/auth/logout` ends the session.
-4. Sessions: 12 h idle timeout, 7 days absolute. At most 8 sessions, oldest evicted. All sessions
-   are invalidated when a password changes.
+4. Sessions: 12 h idle timeout, 7 days absolute. At most 8 sessions, oldest evicted. When a
+   password changes, the user's sessions end (a user changing their own keeps the current one,
+   with a new cookie); deleting a user ends theirs too.
 
 ## REST endpoints
 
@@ -50,11 +51,13 @@
 | GET/PUT | `/api/schedule` | viewer/admin | Schedule config, see [05](05-scheduling.md) (phase 3) |
 | POST | `/api/schedule/override` | admin | Timed override |
 | GET | `/api/audit` | admin | Audit log |
-| GET/PUT | `/api/config` | admin | Device config (units, time, Wi-Fi without secrets) |
+| GET/PUT | `/api/config` | admin | Device config: Wi-Fi network name (read-only) and unit addresses; a change restarts the controller |
 | GET | `/api/config/export` | admin | Download config (no secrets) |
 | POST | `/api/config/import` | admin | Upload config |
-| GET/POST/DELETE | `/api/users` | admin | Manage users |
-| PUT | `/api/users/me/password` | any | Change own password |
+| GET/POST | `/api/users` | admin | List users, add a user (at most 4; "me" is reserved) |
+| DELETE | `/api/users/{name}` | admin | Delete a user (not yourself, so an admin always remains) |
+| PUT | `/api/users/{name}/password` | admin | Set another user's password |
+| PUT | `/api/users/me/password` | any | Change own password (needs the current one; throttled like sign-in) |
 | POST | `/api/ota` | admin | Upload signed firmware image |
 | GET | `/api/health` | viewer | Health and version |
 | GET | `/api/diag/logs` | admin | Log ring buffer |
@@ -65,8 +68,9 @@
   The firmware never blocks an HTTP request on Modbus I/O.
 - Errors use `application/problem+json` (`type`, `title`, `detail`).
 - Request bodies are capped at 8 KB (OTA excepted). JSON is parsed with a bounded parser.
-- The API is versioned as a whole with the firmware. A machine-readable description is kept in
-  `docs/api/openapi.yaml` from M2 on.
+- The API is versioned as a whole with the firmware. The routes that exist are described in
+  [`docs/api/openapi.yaml`](api/openapi.yaml); CI (`tools/api-spec`) fails if it and the firmware
+  or the app disagree. The table above also lists routes planned for later milestones.
 
 ## WebSocket messages
 

@@ -8,6 +8,7 @@
 #include <optional>
 
 #include "atrea/platform/auth_store.hpp"
+#include "atrea/platform/unit_task.hpp"
 #include "atrea/platform/config_store.hpp"
 #include "atrea/platform/state_store.hpp"
 #include "atrea/platform/time_sync.hpp"
@@ -81,6 +82,51 @@ class PlatformData final : public webapi::DataSource {
   std::array<std::array<char, 32>, kUnitCount> names_{};
 };
 
+// Restarts in 3 s, after the current response has gone out.
+void restartSoon() {
+  const esp_timer_create_args_t args{[](void*) { restartDevice(); }, nullptr, ESP_TIMER_TASK,
+                                     "restart", false};
+  esp_timer_handle_t timer = nullptr;
+  if (esp_timer_create(&args, &timer) == ESP_OK) {
+    esp_timer_start_once(timer, 3'000'000);
+  }
+}
+
+// Settings page: accounts and unit addresses in NVS. Runs in the HTTPS task only.
+class PlatformSettings final : public webapi::SettingsHandler {
+ public:
+  bool saveAccounts(const webapi::UserStore& users) override {
+    return platform::saveAccounts(users);
+  }
+  webapi::SetupSaved current() override {
+    const DeviceConfig config = loadConfig();
+    webapi::SetupSaved s;
+    std::memcpy(s.wifiSsid.data(), config.wifiSsid.data(),
+                std::min(s.wifiSsid.size(), config.wifiSsid.size()) - 1);
+    for (std::size_t i = 0; i < kUnitCount && i < s.units.size(); ++i) {
+      std::memcpy(s.units.at(i).host.data(), config.units.at(i).host.data(),
+                  std::min(s.units.at(i).host.size(), config.units.at(i).host.size()) - 1);
+      s.units.at(i).port = config.units.at(i).port;
+    }
+    return s;
+  }
+  bool saveUnits(const std::array<webapi::SetupUnit, webapi::kSetupUnitCount>& units) override {
+    DeviceConfig config = loadConfig();
+    for (std::size_t i = 0; i < kUnitCount && i < units.size(); ++i) {
+      config.units.at(i).host.fill('\0');
+      std::memcpy(config.units.at(i).host.data(), units.at(i).host.data(),
+                  std::min(config.units.at(i).host.size(), units.at(i).host.size()) - 1);
+      config.units.at(i).port = units.at(i).port;
+    }
+    if (saveConfig(config) != ESP_OK) {
+      return false;
+    }
+    ESP_LOGI(kTag, "unit addresses changed in the settings; restarting in 3 s");
+    restartSoon();  // the polling tasks start again with the new addresses
+    return true;
+  }
+};
+
 // First-time setup: scans Wi-Fi and holds a submission until the button confirms it; then stores
 // the configuration and the admin, and restarts. The HTTPS task and the main task both use it.
 class PlatformSetup final : public webapi::SetupHandler {
@@ -104,18 +150,7 @@ class PlatformSetup final : public webapi::SetupHandler {
     const Guard g(mutex_);
     return confirmation_.status(nowS());
   }
-  webapi::SetupSaved saved() override {
-    const DeviceConfig config = loadConfig();
-    webapi::SetupSaved s;
-    std::memcpy(s.wifiSsid.data(), config.wifiSsid.data(),
-                std::min(s.wifiSsid.size(), config.wifiSsid.size()) - 1);
-    for (std::size_t i = 0; i < kUnitCount && i < s.units.size(); ++i) {
-      std::memcpy(s.units.at(i).host.data(), config.units.at(i).host.data(),
-                  std::min(s.units.at(i).host.size(), config.units.at(i).host.size()) - 1);
-      s.units.at(i).port = config.units.at(i).port;
-    }
-    return s;
-  }
+  webapi::SetupSaved saved() override { return PlatformSettings().current(); }
   bool awaiting() {
     const Guard g(mutex_);
     return confirmation_.status(nowS()).state == webapi::SetupConfirmation::State::kWaiting;
@@ -175,12 +210,7 @@ class PlatformSetup final : public webapi::SetupHandler {
     }
     ESP_LOGI(kTag, "setup confirmed (Wi-Fi \"%s\", %s); restarting in 3 s", config.wifiSsid.data(),
              c.keepAccounts ? "accounts kept" : "new admin account");
-    const esp_timer_create_args_t args{[](void*) { esp_restart(); }, nullptr, ESP_TIMER_TASK,
-                                       "setup_restart", false};
-    esp_timer_handle_t timer = nullptr;
-    if (esp_timer_create(&args, &timer) == ESP_OK) {
-      esp_timer_start_once(timer, 3'000'000);  // lets the page see "confirmed" first
-    }
+    restartSoon();  // lets the page see "confirmed" first
   }
 
   webapi::UserStore* users_;
@@ -202,6 +232,7 @@ struct Server {
   PlatformData data;
   webapi::Api api;
   PlatformSetup setup;
+  PlatformSettings settings;
   TlsIdentity tls;
   httpd_handle_t https = nullptr;
   httpd_handle_t http = nullptr;
@@ -475,6 +506,7 @@ esp_err_t initWebServer(const DeviceConfig& config) {
   static Server server(config);
   g_server = &server;
   loadAccounts(server.users);
+  server.api.setSettings(&server.settings);
   return loadOrCreateTlsIdentity(server.tls) ? ESP_OK : ESP_FAIL;
 }
 

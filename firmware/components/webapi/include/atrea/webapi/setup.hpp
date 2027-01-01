@@ -58,6 +58,10 @@ struct SetupParse {
 /// that was set up before), empty admin fields keep the existing accounts.
 [[nodiscard]] SetupParse parseSetup(std::string_view json, bool accountsExist = false);
 
+/// Parses {"units":[{"host","port"},{"host","port"}]} (settings page) into `config.units`, with
+/// the same rules as setup: at least one unit, valid addresses and ports.
+[[nodiscard]] SetupParse parseUnitSettings(std::string_view json);
+
 /// Physical confirmation of a setup submission (the setup network is open, so a submission only
 /// takes effect after the button on the device is pressed within the window). While one
 /// submission waits, others are refused, so nobody can swap in their own just before the press.

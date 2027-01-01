@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { parseRoute } from "./app";
 import { Dashboard } from "./components/Dashboard";
 import { Login } from "./components/Login";
+import { Settings } from "./components/Settings";
 import { Setup } from "./components/Setup";
 import { UnitCard } from "./components/UnitCard";
 import { UnitDetail } from "./components/UnitDetail";
@@ -15,6 +16,7 @@ describe("routing", () => {
     expect(parseRoute("#/unit/2")).toEqual({ page: "unit", id: 2 });
     expect(parseRoute("")).toEqual({ page: "dashboard" });
     expect(parseRoute("#/unit/x")).toEqual({ page: "dashboard" });
+    expect(parseRoute("#/settings")).toEqual({ page: "settings" });
   });
 });
 
@@ -35,6 +37,28 @@ describe("setup page", () => {
     const html = render(<Setup accountsExist />);
     expect(html).toContain("Reconnect Atrea");
     expect(html).toContain("keep the existing admin account");
+  });
+});
+
+describe("settings page", () => {
+  const noop = () => undefined;
+
+  it("lets a viewer change only their own password", () => {
+    const html = render(<Settings me={{ username: "guest", role: "viewer" }} onSignedOut={noop} />);
+    expect(html).toContain("My password");
+    expect(html).toContain('autocomplete="current-password"');
+    expect(html).toContain("view only");
+    expect(html).not.toContain("Ventilation units");
+    expect(html).not.toContain("Users");
+  });
+
+  it("gives an admin the unit addresses and user management", () => {
+    const html = render(<Settings me={{ username: "owner", role: "admin" }} onSignedOut={noop} />);
+    expect(html).toContain("My password");
+    expect(html).toContain("Ventilation units");
+    expect(html).toContain("DUPLEX 380 ECV5 address");
+    expect(html).toContain("Save and restart");
+    expect(html).toContain("<h2>Users</h2>");
   });
 });
 

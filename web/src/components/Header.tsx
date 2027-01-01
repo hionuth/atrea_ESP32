@@ -20,7 +20,9 @@ export function Header({ me, live, onSignOut }: { me: Me; live: LiveStatus; onSi
         {LIVE_LABEL[live]}
       </span>
       <span class="spacer" />
-      <span class="muted user">{me.username}</span>
+      <a class="user" href="#/settings" title={`Signed in as ${me.username}`}>
+        Settings
+      </a>
       <button class="link" onClick={onSignOut}>
         Sign out
       </button>

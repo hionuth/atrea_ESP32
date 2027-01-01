@@ -187,7 +187,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tool: [rd5-probe, rd5-sim, soak]
+        tool: [api-spec, rd5-probe, rd5-sim, soak]
     defaults:
       run:
         working-directory: tools/${{ matrix.tool }}

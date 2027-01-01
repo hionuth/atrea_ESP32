@@ -33,6 +33,7 @@ enum class PasswordProblem : uint8_t {
 [[nodiscard]] PasswordProblem checkPasswordPolicy(std::string_view username,
                                                   std::string_view password);
 [[nodiscard]] const char* toString(PasswordProblem problem);
+[[nodiscard]] std::optional<Role> roleFromString(std::string_view text);
 
 [[nodiscard]] bool validUsername(std::string_view username);
 
@@ -59,10 +60,25 @@ inline constexpr std::size_t kMaxUsers = 4;
 
 class UserStore {
  public:
-  enum class Result : uint8_t { kOk, kInvalidName, kWeakPassword, kExists, kFull, kHashFailed };
+  enum class Result : uint8_t {
+    kOk,
+    kInvalidName,
+    kWeakPassword,
+    kExists,
+    kFull,
+    kHashFailed,
+    kNotFound,
+  };
 
   Result add(std::string_view name, std::string_view password, Role role, uint32_t iterations);
+  /// Removes a user. kNotFound if there is none by that name.
+  Result remove(std::string_view name);
+  /// Replaces a user's password (the policy applies). The iteration count stays the store's.
+  Result setPassword(std::string_view name, std::string_view password, uint32_t iterations);
   [[nodiscard]] const User* find(std::string_view name) const;
+  /// The i-th user, in the order they were added (i < size()).
+  [[nodiscard]] const User& at(std::size_t i) const { return users_.at(i); }
+  [[nodiscard]] std::size_t adminCount() const;
   [[nodiscard]] std::size_t size() const { return count_; }
   [[nodiscard]] bool empty() const { return count_ == 0; }
   /// Iteration count for dummy verifications, so unknown usernames take as long as real ones.

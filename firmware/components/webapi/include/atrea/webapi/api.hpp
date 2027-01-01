@@ -100,6 +100,24 @@ class SetupHandler {
   [[nodiscard]] virtual SetupSaved saved() = 0;
 };
 
+/// Platform side of the settings page (ESP32: NVS, restart). Called from the request task only.
+class SettingsHandler {
+ public:
+  SettingsHandler() = default;
+  virtual ~SettingsHandler() = default;
+  SettingsHandler(const SettingsHandler&) = delete;
+  SettingsHandler& operator=(const SettingsHandler&) = delete;
+  SettingsHandler(SettingsHandler&&) = delete;
+  SettingsHandler& operator=(SettingsHandler&&) = delete;
+
+  /// Stores the accounts. The API changes its store only if this succeeds.
+  [[nodiscard]] virtual bool saveAccounts(const UserStore& users) = 0;
+  /// The stored Wi-Fi network name and unit addresses (never the Wi-Fi password).
+  [[nodiscard]] virtual SetupSaved current() = 0;
+  /// Stores new unit addresses; they take effect after a restart a few seconds later.
+  [[nodiscard]] virtual bool saveUnits(const std::array<SetupUnit, kSetupUnitCount>& units) = 0;
+};
+
 inline constexpr std::string_view kSessionCookie = "sid";
 inline constexpr std::string_view kCsrfHeaderValue = "atrea-ui";
 inline constexpr std::size_t kMaxBodySize = 8192;
@@ -123,6 +141,9 @@ class Api {
     accountsExist_.store(accountsExist);
     setup_.store(handler);
   }
+  /// Enables the settings routes (users, unit addresses). Without a handler they answer 503.
+  void setSettings(SettingsHandler* handler) { settings_ = handler; }
+
   /// Leaves setup mode (the Wi-Fi fallback closes when the home network connects).
   void disableSetup() { setup_.store(nullptr); }
   [[nodiscard]] bool inSetupMode() const { return setup_.load() != nullptr; }
@@ -144,6 +165,20 @@ class Api {
   void unit(std::size_t index, Response& res) const;
   void health(Response& res) const;
   bool handleSetupMode(const Request& req, std::string_view path, Response& res);
+  bool settingsRoute(const Request& req, std::string_view path, const SessionInfo& session,
+                     Response& res);
+  void usersRoutes(const Request& req, std::string_view path, const SessionInfo& session,
+                   Response& res);
+  void listUsers(Response& res) const;
+  void addUser(const Request& req, Response& res);
+  void deleteUser(std::string_view name, const SessionInfo& session, Response& res);
+  void resetPassword(const Request& req, std::string_view name, const SessionInfo& session,
+                     Response& res);
+  void changeOwnPassword(const Request& req, const SessionInfo& session, Response& res);
+  void configRoutes(const Request& req, Response& res);
+  /// Applies `change` to a copy of the accounts and keeps it only if it could be stored.
+  template <typename Change>
+  UserStore::Result commitUsers(Change change, Response& res);
   void setupRoutes(SetupHandler& setup, const Request& req, std::string_view path, Response& res);
 
   UserStore* users_;
@@ -152,6 +187,7 @@ class Api {
   const DataSource* data_;
   std::atomic<SetupHandler*> setup_{nullptr};
   std::atomic<bool> accountsExist_{false};
+  SettingsHandler* settings_ = nullptr;
 };
 
 /// HTTP status line ("202 Accepted") for every status the API returns; nullptr for any other, so

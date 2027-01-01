@@ -1,6 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 // Thin client for the device's REST API. Same-origin only; the session cookie is HttpOnly.
-import type { Health, Me, SetupConfirmation, SetupRequest, SetupSaved, Unit, WifiNetwork } from "./types";
+import type {
+  DeviceConfig,
+  Health,
+  Me,
+  Role,
+  SetupConfirmation,
+  SetupRequest,
+  SetupSaved,
+  Unit,
+  UserEntry,
+  WifiNetwork,
+} from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -49,4 +60,15 @@ export const api = {
   setup: (body: SetupRequest) => request<SetupConfirmation>("POST", "/api/setup", body),
   setupSaved: () => request<SetupSaved>("GET", "/api/setup/saved"),
   setupConfirmation: () => request<SetupConfirmation>("GET", "/api/setup/confirmation"),
+  users: async () => (await request<{ users: UserEntry[] }>("GET", "/api/users")).users,
+  addUser: (username: string, password: string, role: Role) =>
+    request<UserEntry>("POST", "/api/users", { username, password, role }),
+  deleteUser: (username: string) => request<undefined>("DELETE", `/api/users/${encodeURIComponent(username)}`),
+  resetPassword: (username: string, password: string) =>
+    request<undefined>("PUT", `/api/users/${encodeURIComponent(username)}/password`, { password }),
+  changeOwnPassword: (current: string, next: string) =>
+    request<undefined>("PUT", "/api/users/me/password", { current, new: next }),
+  config: () => request<DeviceConfig>("GET", "/api/config"),
+  saveUnits: (units: { host: string; port: number }[]) =>
+    request<{ restart_in_s: number }>("PUT", "/api/config", { units }),
 };

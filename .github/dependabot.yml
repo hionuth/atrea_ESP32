@@ -21,8 +21,10 @@ updates:
         dependency-type: development
   - package-ecosystem: pip
     directories:
+      - /tools/api-spec
       - /tools/rd5-probe
       - /tools/rd5-sim
+      - /tools/soak
     schedule:
       interval: weekly
     cooldown:

@@ -97,15 +97,15 @@ button.link { background: none; color: var(--accent); padding: 0 0.25rem; min-he
 
 .login { min-height: 100vh; display: grid; place-items: center; padding: 1rem; }
 .login-card { width: min(22rem, 100%); display: grid; gap: 0.9rem; }
-.login-card label { display: grid; gap: 0.3rem; font-size: 0.9rem; }
-.login-card input {
+.login-card label, .form label { display: grid; gap: 0.3rem; font-size: 0.9rem; }
+.login-card input, .form input {
   font: inherit; min-height: 44px; padding: 0 0.75rem; border-radius: 10px;
   border: 1px solid var(--line); background: var(--bg); color: var(--text);
 }
 footer { padding: 1.5rem 1rem 2rem; }
 
 .setup h2 { margin-top: 0.6rem; font-size: 1rem; }
-.login-card select {
+.login-card select, .form select {
   font: inherit; min-height: 44px; padding: 0 0.5rem; border-radius: 10px;
   border: 1px solid var(--line); background: var(--bg); color: var(--text);
 }
@@ -113,3 +113,16 @@ footer { padding: 1.5rem 1rem 2rem; }
 .steps { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.3rem; }
 .notice { margin: 0; padding: 0.75rem; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); }
 .confirm { text-align: center; }
+
+/* Settings */
+.settings { max-width: 34rem; margin: 0 auto; }
+.form { display: grid; gap: 0.9rem; }
+.ok { color: var(--ok); margin: 0; }
+h3 { margin: 0; font-size: 0.95rem; }
+.users { list-style: none; margin: 0; padding: 0; }
+.users li { border-top: 1px solid var(--line); padding: 0.4rem 0; }
+.users li:first-child { border-top: 0; }
+.user-row { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.subform { display: grid; gap: 0.7rem; padding-top: 0.6rem; }
+button.link.danger { color: var(--alarm); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
