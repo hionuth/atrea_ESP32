@@ -522,8 +522,22 @@ void Api::setupRoutes(SetupHandler& setup, const Request& req, std::string_view 
     finish(res, json);
     return;
   }
-  const bool known =
-      path == "/api/setup" || path == "/api/setup/networks" || path == "/api/setup/confirmation";
+  if (path == "/api/setup/saved" && req.method == Method::kGet && accountsExist_.load()) {
+    // Only in the Wi-Fi fallback: a new device has nothing saved. No passwords, no user names.
+    const SetupSaved saved = setup.saved();
+    JsonWriter json(res.body, res.capacity);
+    json.beginObject().key("wifi").beginObject().key("ssid").string(saved.wifiSsid.data());
+    json.endObject().key("units").beginArray();
+    for (const SetupUnit& u : saved.units) {
+      json.beginObject().key("host").string(u.host.data()).key("port").number(u.port).endObject();
+    }
+    json.endArray().endObject();
+    finish(res, json);
+    return;
+  }
+  const bool known = path == "/api/setup" || path == "/api/setup/networks" ||
+                     path == "/api/setup/confirmation" ||
+                     (path == "/api/setup/saved" && accountsExist_.load());
   problem(res, known ? 405 : 404, known ? "Method not allowed" : "Not found");
 }
 

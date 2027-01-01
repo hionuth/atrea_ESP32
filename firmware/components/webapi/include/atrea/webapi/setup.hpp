@@ -27,6 +27,13 @@ struct SetupConfig {
   bool keepAccounts = false;  // admin fields left empty on a device that already has accounts
 };
 
+/// Saved settings shown on the Wi-Fi fallback form, so only what's wrong needs retyping. Never
+/// carries a password or the admin user name: the setup network is open.
+struct SetupSaved {
+  std::array<char, 33> wifiSsid{};
+  std::array<SetupUnit, kSetupUnitCount> units{};
+};
+
 enum class SetupProblem : uint8_t {
   kNone,
   kBadJson,

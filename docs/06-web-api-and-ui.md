@@ -126,8 +126,10 @@ Decided in [ADR-0011](adr/0011-setup-access-point-with-button-confirmation.md).
 
 **Wi-Fi fallback.** If the home Wi-Fi has never connected 3 minutes after boot, the same setup
 network opens while the device keeps retrying (`/api/setup/status` then reports
-`"accounts_exist": true`). The page is titled "Reconnect Atrea", and the admin fields may be left
-empty to keep the existing account. The button confirmation still applies. The setup network
+`"accounts_exist": true`). The page is titled "Reconnect Atrea" and starts from the saved network
+and unit addresses; the Wi-Fi password has to be entered again. The admin fields may be left
+empty to keep the existing account. Because the setup network is open, the saved settings it
+offers never include a password or the admin user name. The button confirmation still applies. The setup network
 closes as soon as the home Wi-Fi connects.
 
 Setup API (setup mode only; `/api/setup/status` always answers):
@@ -138,6 +140,7 @@ Setup API (setup mode only; `/api/setup/status` always answers):
 | GET | `/api/setup/networks` | Scanned Wi-Fi networks, strongest first |
 | POST | `/api/setup` | Submit; 202 waiting, 400 invalid (with the reason), 409 another submission waiting |
 | GET | `/api/setup/confirmation` | `idle`, `waiting` (with seconds left), `confirmed`, `expired` |
+| GET | `/api/setup/saved` | Wi-Fi fallback only: the saved network name and unit addresses (no passwords, no user names) |
 
 > Alternative under consideration: BLE provisioning through Espressif's app. Rejected for now,
 > because it adds the BLE stack (RAM/flash) for a one-time step.

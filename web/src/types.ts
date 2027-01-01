@@ -76,6 +76,12 @@ export interface SetupRequest {
   units: { host: string; port: number }[];
 }
 
+/** Stored settings offered on the Wi-Fi fallback form (no passwords, no user names). */
+export interface SetupSaved {
+  wifi: { ssid: string };
+  units: { host: string; port: number }[];
+}
+
 export interface SetupConfirmation {
   state: "idle" | "waiting" | "confirmed" | "expired";
   remaining_s: number;

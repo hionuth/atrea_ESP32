@@ -270,6 +270,13 @@ class FakeSetup final : public SetupHandler {
     return confirmation_.submit(c, now, remainingS);
   }
   SetupConfirmation::Status confirmation() override { return confirmation_.status(now); }
+  SetupSaved saved() override {
+    SetupSaved s;
+    std::snprintf(s.wifiSsid.data(), s.wifiSsid.size(), "%s", "HomeWiFi");              // NOLINT
+    std::snprintf(s.units[0].host.data(), s.units[0].host.size(), "%s", "192.0.2.10");  // NOLINT
+    s.units[1].port = 5021;
+    return s;
+  }
   std::optional<SetupConfig> press() { return confirmation_.confirm(now); }
   uint32_t now = 1000;
 
@@ -340,6 +347,7 @@ TEST_F(ApiTest, SetupModeOffersOnlySetup) {
   EXPECT_EQ(call(Method::kGet, "/api/setup").status, 405);
   EXPECT_EQ(call(Method::kPost, "/api/setup/confirmation").status, 405);
   EXPECT_EQ(call(Method::kGet, "/api/setup/other").status, 404);
+  EXPECT_EQ(call(Method::kGet, "/api/setup/saved").status, 404);  // new device: nothing saved
   const std::string deep = std::string(100, '[') + std::string(100, ']');
   EXPECT_EQ(call(Method::kPost, "/api/setup", {}, deep).status, 400);
 }
@@ -349,6 +357,10 @@ TEST_F(ApiTest, WifiFallbackKeepsAccountsAndCanBeLeft) {
   api.enableSetup(&setup, true);  // device already set up, but can't join its Wi-Fi
   EXPECT_EQ(call(Method::kGet, "/api/setup/status").body,
             R"({"mode":"setup","accounts_exist":true})");
+  EXPECT_EQ(call(Method::kGet, "/api/setup/saved").body,
+            R"({"wifi":{"ssid":"HomeWiFi"},"units":[{"host":"192.0.2.10","port":502},)"
+            R"({"host":"","port":5021}]})");
+  EXPECT_EQ(call(Method::kPost, "/api/setup/saved").status, 405);
   constexpr const char* kWifiOnly =
       R"({"wifi":{"ssid":"NewRouter","password":"new-wifi-pass"},"admin":{"username":"","password":""},)"
       R"("units":[{"host":"192.0.2.10"},{"host":""}]})";
@@ -363,6 +375,7 @@ TEST_F(ApiTest, WifiFallbackKeepsAccountsAndCanBeLeft) {
   EXPECT_EQ(call(Method::kGet, "/api/setup/status").body,
             R"({"mode":"normal","accounts_exist":false})");
   EXPECT_EQ(call(Method::kPost, "/api/setup", {}, kWifiOnly).status, 404);
+  EXPECT_EQ(call(Method::kGet, "/api/setup/saved").status, 404);
   EXPECT_EQ(call(Method::kGet, "/api/units").status, 401);  // back to normal routing
 }
 

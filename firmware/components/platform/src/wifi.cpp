@@ -14,6 +14,7 @@
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
+#include "freertos/task.h"
 
 namespace atrea::platform {
 namespace {
@@ -129,19 +130,29 @@ esp_err_t openFallbackAccessPoint(char* ssidOut, std::size_t ssidSize) {
 esp_err_t closeFallbackAccessPoint() { return esp_wifi_set_mode(WIFI_MODE_STA); }
 
 std::size_t scanNetworks(webapi::WifiNetwork* out, std::size_t max) {
-  // A station that is busy reconnecting can't scan: pause the retries during the scan.
+  // A station that is busy connecting can't scan (ESP_ERR_WIFI_STATE): pause the retries, drop
+  // the attempt in progress, and try again for a moment while the station settles.
   const bool reconnecting = g_reconnect;
   if (reconnecting) {
     g_reconnect = false;
     esp_timer_stop(g_retryTimer);
     esp_wifi_disconnect();
   }
-  const esp_err_t err = esp_wifi_scan_start(nullptr, true);
-  if (reconnecting) {
+  esp_err_t err = ESP_FAIL;
+  for (int attempt = 0; attempt < 10; ++attempt) {
+    err = esp_wifi_scan_start(nullptr, true);
+    if (err != ESP_ERR_WIFI_STATE) {
+      break;
+    }
+    vTaskDelay(pdMS_TO_TICKS(200));
+  }
+  if (reconnecting) {  // resume through the retry timer, with the usual back-off reset
     g_reconnect = true;
-    esp_wifi_connect();
+    g_backoffMs = kMinBackoffMs;
+    esp_timer_start_once(g_retryTimer, 500'000);
   }
   if (err != ESP_OK) {
+    ESP_LOGW(kTag, "Wi-Fi scan failed: %s", esp_err_to_name(err));
     return 0;
   }
   std::array<wifi_ap_record_t, 20> records{};
@@ -169,6 +180,7 @@ std::size_t scanNetworks(webapi::WifiNetwork* out, std::size_t max) {
     w.rssi = records.at(i).rssi;
     w.open = records.at(i).authmode == WIFI_AUTH_OPEN;
   }
+  ESP_LOGI(kTag, "Wi-Fi scan found %u networks", static_cast<unsigned>(n));
   return n;
 }
 

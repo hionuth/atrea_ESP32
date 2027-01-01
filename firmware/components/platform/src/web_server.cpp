@@ -104,6 +104,18 @@ class PlatformSetup final : public webapi::SetupHandler {
     const Guard g(mutex_);
     return confirmation_.status(nowS());
   }
+  webapi::SetupSaved saved() override {
+    const DeviceConfig config = loadConfig();
+    webapi::SetupSaved s;
+    std::memcpy(s.wifiSsid.data(), config.wifiSsid.data(),
+                std::min(s.wifiSsid.size(), config.wifiSsid.size()) - 1);
+    for (std::size_t i = 0; i < kUnitCount && i < s.units.size(); ++i) {
+      std::memcpy(s.units.at(i).host.data(), config.units.at(i).host.data(),
+                  std::min(s.units.at(i).host.size(), config.units.at(i).host.size()) - 1);
+      s.units.at(i).port = config.units.at(i).port;
+    }
+    return s;
+  }
   bool awaiting() {
     const Guard g(mutex_);
     return confirmation_.status(nowS()).state == webapi::SetupConfirmation::State::kWaiting;
