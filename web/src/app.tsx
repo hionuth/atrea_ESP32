@@ -5,6 +5,7 @@ import { api } from "./api";
 import { Dashboard } from "./components/Dashboard";
 import { Header } from "./components/Header";
 import { Login } from "./components/Login";
+import { Setup } from "./components/Setup";
 import { UnitDetail } from "./components/UnitDetail";
 import { formatUptime } from "./format";
 import { type LiveStatus, startLive } from "./live";
@@ -29,6 +30,8 @@ function useRoute(): Route {
 
 export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined); // undefined = checking
+  const [setupMode, setSetupMode] = useState(false);
+  const [accountsExist, setAccountsExist] = useState(false);
   const [units, setUnits] = useState<Unit[] | null>(null);
   const [live, setLive] = useState<LiveStatus>("connecting");
   const [health, setHealth] = useState<Health | null>(null);
@@ -40,8 +43,22 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    // Setup mode first (a new device has no accounts); otherwise the session decides.
     // Not signed in (401) or unreachable: show sign-in, which reports connection problems.
-    api.me().then(setMe, () => setMe(null));
+    api
+      .setupStatus()
+      .then(
+        (s) => {
+          setAccountsExist(s.accounts_exist);
+          return s.mode === "setup";
+        },
+        () => false,
+      )
+      .then((setup) => {
+        setSetupMode(setup);
+        if (setup) setMe(null);
+        else api.me().then(setMe, () => setMe(null));
+      });
   }, []);
 
   useEffect(() => {
@@ -50,6 +67,7 @@ export function App() {
     return startLive({ onUnits: setUnits, onStatus: setLive, onUnauthorized: signedOut, fetchUnits: api.units });
   }, [me, signedOut]);
 
+  if (setupMode) return <Setup accountsExist={accountsExist} />;
   if (me === undefined) return <p class="muted center">Loading…</p>;
   if (me === null) return <Login onSignedIn={setMe} />;
 

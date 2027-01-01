@@ -64,6 +64,24 @@ export interface Health {
   time_synced: boolean;
 }
 
+export interface WifiNetwork {
+  ssid: string;
+  rssi: number;
+  open: boolean;
+}
+
+export interface SetupRequest {
+  wifi: { ssid: string; password: string };
+  admin: { username: string; password: string };
+  units: { host: string; port: number }[];
+}
+
+export interface SetupConfirmation {
+  state: "idle" | "waiting" | "confirmed" | "expired";
+  remaining_s: number;
+  ssid: string;
+}
+
 export interface Snapshot {
   type: "snapshot";
   units: Unit[];

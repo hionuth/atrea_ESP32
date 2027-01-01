@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Portable web API: accounts, sessions, brute-force protection, JSON, routing.
-set(ATREA_WEBAPI_SRCS "src/api.cpp" "src/auth.cpp" "src/json.cpp")
+set(ATREA_WEBAPI_SRCS "src/api.cpp" "src/auth.cpp" "src/json.cpp" "src/setup.cpp")
 
 if(ESP_PLATFORM)
     idf_component_register(SRCS ${ATREA_WEBAPI_SRCS} INCLUDE_DIRS "include"

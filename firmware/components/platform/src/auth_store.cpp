@@ -15,7 +15,9 @@ constexpr const char* kTag = "auth";
 constexpr const char* kNamespace = "auth";
 constexpr const char* kKey = "users";
 
-bool save(const webapi::UserStore& users) {
+}  // namespace
+
+bool saveAccounts(const webapi::UserStore& users) {
   std::array<uint8_t, webapi::UserStore::kSerializedMax> blob{};
   const std::size_t size = users.serialize(blob.data(), blob.size());
   nvs_handle_t h = 0;
@@ -26,8 +28,6 @@ bool save(const webapi::UserStore& users) {
   nvs_close(h);
   return ok;
 }
-
-}  // namespace
 
 std::size_t loadAccounts(webapi::UserStore& users) {
   nvs_handle_t h = 0;
@@ -45,9 +45,7 @@ std::size_t loadAccounts(webapi::UserStore& users) {
   }
   constexpr const char* kPassword = CONFIG_ATREA_ADMIN_PASSWORD;
   if (kPassword[0] == '\0') {
-    ESP_LOGW(kTag,
-             "no accounts: set CONFIG_ATREA_ADMIN_PASSWORD in sdkconfig.local (development)"
-             " until the setup access point exists");
+    ESP_LOGW(kTag, "no accounts yet: the device starts in setup mode");
     return 0;
   }
   const auto problem = webapi::checkPasswordPolicy(CONFIG_ATREA_ADMIN_USERNAME, kPassword);
@@ -59,7 +57,7 @@ std::size_t loadAccounts(webapi::UserStore& users) {
   const auto result = users.add(CONFIG_ATREA_ADMIN_USERNAME, kPassword, webapi::Role::kAdmin,
                                 CONFIG_ATREA_PBKDF2_ITERATIONS);
   const auto elapsedMs = static_cast<long>((esp_timer_get_time() - start) / 1000);
-  if (result != webapi::UserStore::Result::kOk || !save(users)) {
+  if (result != webapi::UserStore::Result::kOk || !saveAccounts(users)) {
     ESP_LOGE(kTag, "could not create the admin account");
     return 0;
   }

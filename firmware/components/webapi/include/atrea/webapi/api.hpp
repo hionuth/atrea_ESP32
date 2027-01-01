@@ -5,6 +5,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -13,6 +14,7 @@
 #include "atrea/model/unit_state.hpp"
 #include "atrea/webapi/auth.hpp"
 #include "atrea/webapi/json.hpp"
+#include "atrea/webapi/setup.hpp"
 
 namespace atrea::webapi {
 
@@ -71,6 +73,31 @@ class DataSource {
   [[nodiscard]] virtual HealthView health() const = 0;
 };
 
+struct WifiNetwork {
+  std::array<char, 33> ssid{};
+  int8_t rssi = 0;
+  bool open = false;
+};
+
+/// Platform side of first-time setup (ESP32: Wi-Fi scan, NVS, restart).
+class SetupHandler {
+ public:
+  SetupHandler() = default;
+  virtual ~SetupHandler() = default;
+  SetupHandler(const SetupHandler&) = delete;
+  SetupHandler& operator=(const SetupHandler&) = delete;
+  SetupHandler(SetupHandler&&) = delete;
+  SetupHandler& operator=(SetupHandler&&) = delete;
+
+  /// Scans for Wi-Fi networks; writes up to `max` entries, strongest first. Returns the count.
+  virtual std::size_t scan(WifiNetwork* out, std::size_t max) = 0;
+  /// Holds a validated configuration until the button on the device confirms it (or the window
+  /// ends). Returns false if another submission is already waiting; `remainingS` is its time left.
+  virtual bool submit(const SetupConfig& config, uint32_t& remainingS) = 0;
+  /// State of the pending submission, for the page to follow.
+  [[nodiscard]] virtual SetupConfirmation::Status confirmation() = 0;
+};
+
 inline constexpr std::string_view kSessionCookie = "sid";
 inline constexpr std::string_view kCsrfHeaderValue = "atrea-ui";
 inline constexpr std::size_t kMaxBodySize = 8192;
@@ -86,6 +113,17 @@ class Api {
   Api(UserStore& users, SessionManager& sessions, LoginThrottle& throttle, const DataSource& data);
 
   void handle(const Request& request, Response& response);
+
+  /// Switches the API into setup mode: only the setup routes work. `accountsExist` marks the
+  /// Wi-Fi fallback on a device that was set up before (admin fields become optional).
+  /// Safe to call from another task than the one handling requests.
+  void enableSetup(SetupHandler* handler, bool accountsExist = false) {
+    accountsExist_.store(accountsExist);
+    setup_.store(handler);
+  }
+  /// Leaves setup mode (the Wi-Fi fallback closes when the home network connects).
+  void disableSetup() { setup_.store(nullptr); }
+  [[nodiscard]] bool inSetupMode() const { return setup_.load() != nullptr; }
 
   /// For the WebSocket handshake: the session behind a Cookie header, if valid.
   [[nodiscard]] std::optional<SessionInfo> authenticate(std::string_view cookieHeader,
@@ -103,12 +141,21 @@ class Api {
   void units(Response& res) const;
   void unit(std::size_t index, Response& res) const;
   void health(Response& res) const;
+  bool handleSetupMode(const Request& req, std::string_view path, Response& res);
+  void setupRoutes(SetupHandler& setup, const Request& req, std::string_view path, Response& res);
 
   UserStore* users_;
   SessionManager* sessions_;
   LoginThrottle* throttle_;
   const DataSource* data_;
+  std::atomic<SetupHandler*> setup_{nullptr};
+  std::atomic<bool> accountsExist_{false};
 };
+
+/// HTTP status line ("202 Accepted") for every status the API returns; nullptr for any other, so
+/// the server can't silently turn an unmapped status into another one (found on the device:
+/// 202 was sent as "500 Internal Server Error").
+[[nodiscard]] const char* statusLine(int status);
 
 /// Serializes one unit (shared by the REST API and WebSocket snapshots).
 void writeUnit(JsonWriter& json, const UnitView& unit);

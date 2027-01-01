@@ -37,3 +37,6 @@ firmware/sdkconfig.local
 
 # Generated from web/dist by web/scripts/embed.mjs
 firmware/components/webui/generated/
+
+# Local setup-mode test build (no Wi-Fi or admin defaults)
+firmware/sdkconfig.setuptest

@@ -35,7 +35,13 @@ CONFIG_ATREA_UNIT2_HOST="192.0.2.11"
 idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.local" build
 ```
 
-Sign-in needs a first admin account. Add it to `sdkconfig.local` before flashing (used once on a
+A device without Wi-Fi settings or accounts starts in **setup mode** (see
+[06](06-web-api-and-ui.md#first-time-setup)). To test it, build without the Wi-Fi and admin
+entries, for example with a `sdkconfig.setuptest` that only sets the poll spacing, and erase NVS
+(`esptool erase-region 0x9000 0x6000`).
+
+For quick development you can skip setup: a first admin account can also come from
+`sdkconfig.local` (added before flashing (used once on a
 device without accounts; only its hash is stored):
 
 ```

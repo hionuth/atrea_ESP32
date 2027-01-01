@@ -16,6 +16,7 @@ enum class Indicator : uint8_t {
   kWarning,   // a warning on any unit, or some units offline (yellow)
   kAlarm,     // an alarm on any unit, or every unit offline (red, blinking)
   kUpdating,  // firmware update in progress (purple)
+  kConfirm,   // setup waiting for the button press (white, fast blink)
 };
 
 struct HealthInputs {

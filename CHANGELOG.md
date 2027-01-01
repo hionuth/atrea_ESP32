@@ -30,7 +30,18 @@ All notable changes are recorded here. The format follows
   WebSocket with reconnect and polling fallback, light/dark theme, installable. Embedded in the
   firmware (about 11 KB gzipped).
 
+- First-time setup (M2): open access point `Atrea-Setup-XXXX`, setup page with a Wi-Fi scan, admin
+  account and unit addresses; a submission only takes effect after the button on the device is
+  pressed within 60 seconds (ADR-0011). Factory reset returns to setup mode. If the home Wi-Fi
+  hasn't connected 3 minutes after boot, the setup network opens again while the device retries
+  (admin fields optional, button still required), and closes once the Wi-Fi connects.
+- `tools/soak`: soak-test monitor and report (reboots, free-heap trend, availability).
+
 ### Fixed
+
+- Found in the first setup on the device: the "waiting for the button" response (202) was sent as
+  "500 Internal Server Error", so the page showed an error instead of the countdown. Status lines
+  now come from the tested API, and unknown statuses are logged instead of becoming 500.
 
 - Found on the device: main-task stack overflow during certificate generation; PBKDF2 cost
   tuned (20,000 iterations took 3.1 s, now 4,000); factory reset now also wipes accounts and the

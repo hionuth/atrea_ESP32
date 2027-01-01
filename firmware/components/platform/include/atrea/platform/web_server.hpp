@@ -9,6 +9,25 @@
 
 namespace atrea::platform {
 
-esp_err_t startWebServer(const DeviceConfig& config);
+/// Loads accounts and the TLS identity (generated at first boot). Call before deciding the mode.
+esp_err_t initWebServer(const DeviceConfig& config);
+
+/// True if at least one account exists (otherwise the device needs first-time setup).
+[[nodiscard]] bool webHasAccounts();
+
+/// Starts HTTPS (and the HTTP redirect). In setup mode only the setup API is available and mDNS
+/// is not started.
+esp_err_t startWebServer(bool setupMode);
+
+/// Wi-Fi fallback: switches the API into setup mode (admin fields optional) or back.
+void openSetupFallback();
+void closeSetupFallback();
+
+/// Setup mode: true while a submission waits for the button.
+[[nodiscard]] bool setupAwaitingButton();
+
+/// Setup mode: the button was pressed. Applies a pending submission (then restarts) and returns
+/// true, or returns false if nothing was waiting.
+bool confirmSetupByButton();
 
 }  // namespace atrea::platform

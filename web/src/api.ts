@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Thin client for the device's REST API. Same-origin only; the session cookie is HttpOnly.
-import type { Health, Me, Unit } from "./types";
+import type { Health, Me, SetupConfirmation, SetupRequest, Unit, WifiNetwork } from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -44,4 +44,8 @@ export const api = {
   me: () => request<Me>("GET", "/api/me"),
   units: async () => (await request<{ units: Unit[] }>("GET", "/api/units")).units,
   health: () => request<Health>("GET", "/api/health"),
+  setupStatus: () => request<{ mode: "setup" | "normal"; accounts_exist: boolean }>("GET", "/api/setup/status"),
+  networks: async () => (await request<{ networks: WifiNetwork[] }>("GET", "/api/setup/networks")).networks,
+  setup: (body: SetupRequest) => request<SetupConfirmation>("POST", "/api/setup", body),
+  setupConfirmation: () => request<SetupConfirmation>("GET", "/api/setup/confirmation"),
 };

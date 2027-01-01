@@ -11,4 +11,7 @@ namespace atrea::platform {
 /// the admin (only its salted hash is stored). Returns the number of accounts.
 std::size_t loadAccounts(webapi::UserStore& users);
 
+/// Stores the accounts in NVS.
+bool saveAccounts(const webapi::UserStore& users);
+
 }  // namespace atrea::platform

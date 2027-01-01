@@ -62,6 +62,7 @@ TEST(Health, Names) {
   EXPECT_STREQ(toString(Indicator::kSetup), "setup");
   EXPECT_STREQ(toString(Indicator::kWarning), "warning");
   EXPECT_STREQ(toString(Indicator::kUpdating), "updating");
+  EXPECT_STREQ(toString(Indicator::kConfirm), "confirm");
 }
 
 }  // namespace
