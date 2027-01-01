@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: Apache-2.0
+# Project defaults. sdkconfig itself is generated and not committed.
+
+# Flash and partitions (ATOM Lite: ESP32-PICO-D4, 4 MB)
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# Reliability
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+CONFIG_ESP_TASK_WDT_EN=y
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
+CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF=y
+
+# Hardening available without keys or eFuses (see docs/07-security.md)
+CONFIG_COMPILER_STACK_CHECK_MODE_STRONG=y
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+
+# Signed images, NVS encryption, Secure Boot V2 and flash encryption are enabled
+# in later milestones (M2/M3) once keys and the chip revision are settled.

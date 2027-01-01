@@ -12,6 +12,7 @@
 | 08 | [CI and quality](08-ci-and-quality.md) | GitHub Actions pipeline, SAST, dependency and secret scanning |
 | 09 | [Delivery plan](09-delivery-plan.md) | Milestones, acceptance criteria, sequencing |
 | 10 | [Open questions and risks](10-open-questions.md) | Things to verify on the real units, risks |
+| — | [Development guide](development.md) | Local build, test and security-check commands |
 | — | [ADRs](adr/README.md) | Record of architectural decisions |
 | — | [Research sources](research/sources.md) | Where the register map and behaviour come from |
 | — | [Web UI observations](research/web-ui-observations.md) | Reference values from the units' own UI, for cross-checking |

@@ -1,0 +1,33 @@
+# Build output
+build/
+firmware/build/
+firmware/sdkconfig
+firmware/sdkconfig.old
+firmware/managed_components/
+firmware/dependencies.lock.tmp
+
+# Web
+web/node_modules/
+web/dist/
+web/coverage/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+
+# Never commit secrets or house-specific data (public repository, ADR-0009)
+*.pem
+*.key
+secrets/
+firmware/main/dev_secrets.h
+.env
+*.har

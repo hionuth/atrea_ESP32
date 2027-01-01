@@ -73,7 +73,7 @@ The server sends a snapshot on connect, then deltas. The client sends `{"type":"
 
 | Aspect | Choice |
 |--------|--------|
-| Stack | TypeScript + [Preact](https://preactjs.com/) + Vite, no CSS framework (small hand-written CSS) |
+| Stack | TypeScript + [Preact](https://preactjs.com/) + Vite, no CSS framework (small hand-written CSS). Preact JSX via `tsconfig.json`, without `@preact/preset-vite` |
 | Size budget | ≤ 150 KB gzipped total, embedded in the firmware image and served with `Content-Encoding: gzip` and long-cache hashed filenames |
 | Install | Web App Manifest, so it can be added to the home screen. Service worker for an app-shell cache, which needs a trusted HTTPS certificate on the phone |
 | Offline | Shows "device unreachable" with the last known state. No offline control |

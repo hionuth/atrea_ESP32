@@ -4,7 +4,7 @@
 
 | Item | Choice |
 |------|--------|
-| SDK | ESP-IDF v5.x (latest stable LTS when implementation starts), C++17 ([ADR-0002](adr/0002-custom-firmware-esp-idf.md)) |
+| SDK | ESP-IDF **v5.5.7**, C++17 ([ADR-0002](adr/0002-custom-firmware-esp-idf.md)). Upgrades go through a PR with a full CI run |
 | Build | `idf.py` / CMake. Pinned ESP-IDF version in CI through the official `espressif/idf` container |
 | Target | `esp32` (ESP32-PICO-D4 on the ATOM Lite) |
 | RTOS | FreeRTOS (part of ESP-IDF) |

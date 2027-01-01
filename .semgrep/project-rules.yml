@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: Apache-2.0
+# Project-specific Semgrep rules (see docs/adr/0006-write-allow-list.md).
+rules:
+  - id: atrea-modbus-write-outside-write-policy
+    message: >
+      Modbus write requests must go through WritePolicy (ADR-0006). Do not build write
+      PDUs or call write functions outside firmware/components/core/policy/.
+    severity: ERROR
+    languages: [cpp, c]
+    paths:
+      include:
+        - firmware/
+      exclude:
+        - firmware/components/core/policy/
+        - firmware/components/core/modbus/
+        - firmware/test/
+    pattern-either:
+      - pattern: $X.writeSingleRegister(...)
+      - pattern: $X.writeMultipleRegisters(...)
+      - pattern: $X.writeSingleCoil(...)
+      - pattern: writeSingleRegister(...)
+      - pattern: writeMultipleRegisters(...)
+      - pattern: writeSingleCoil(...)
+
+  - id: atrea-no-hardcoded-lan-address
+    message: >
+      Public repository (ADR-0009): don't commit house-specific IP addresses. Use configuration.
+    severity: ERROR
+    languages: [generic]
+    paths:
+      exclude:
+        - "*.md"
+        - "*.lock"
+        - "package-lock.json"
+    pattern-regex: \b192\.168\.\d{1,3}\.\d{1,3}\b

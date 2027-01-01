@@ -1,0 +1,147 @@
+# SPDX-License-Identifier: Apache-2.0
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cpp-checks:
+    name: C++ lint, tests and coverage (host)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build clang-format clang-tidy cppcheck gcovr
+      - name: clang-format
+        run: find firmware \( -name '*.cpp' -o -name '*.hpp' \) -exec clang-format --dry-run --Werror {} +
+      - name: Build and test (ASan + UBSan)
+        run: |
+          cmake -S firmware/test/host -B build/host -G Ninja
+          cmake --build build/host
+          ctest --test-dir build/host --output-on-failure
+      - name: clang-tidy
+        run: find firmware/components -name '*.cpp' -exec clang-tidy --quiet -p build/host {} +
+      - name: cppcheck
+        run: >
+          cppcheck --quiet --enable=warning,style,performance,portability --std=c++17
+          --error-exitcode=1 --inline-suppr
+          -I firmware/components/core/include firmware/components/core/src
+      - name: Coverage (core >= 80 % lines)
+        run: |
+          cmake -S firmware/test/host -B build/cov -G Ninja -DATREA_SANITIZE=OFF -DATREA_COVERAGE=ON
+          cmake --build build/cov
+          ctest --test-dir build/cov
+          gcovr -r . --filter firmware/components/core/ --fail-under-line 80 build/cov
+
+  firmware:
+    name: Firmware build (ESP-IDF)
+    runs-on: ubuntu-24.04
+    container:
+      image: espressif/idf:v5.5.7@sha256:aa17bee083eb2dddc80b9e42303da1b37c2339cec539fcb38ebf32c5c3e5cafe
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        working-directory: firmware
+        run: |
+          source "$IDF_PATH/export.sh" >/dev/null
+          idf.py set-target esp32 build
+      - name: Size budget (app <= 90 % of the 1.75 MB OTA slot)
+        working-directory: firmware
+        run: |
+          size=$(stat -c %s build/atrea_controller.bin)
+          budget=$(( 0x1C0000 * 90 / 100 ))
+          echo "App image: ${size} bytes, budget ${budget} bytes"
+          test "${size}" -le "${budget}"
+      - name: SBOM and vulnerability check (esp-idf-sbom)
+        working-directory: firmware
+        run: |
+          source "$IDF_PATH/export.sh" >/dev/null
+          pip install --quiet esp-idf-sbom==1.5.0
+          esp-idf-sbom create build/project_description.json --output-file build/atrea_controller.spdx
+          esp-idf-sbom check build/atrea_controller.spdx
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: firmware-${{ github.sha }}
+          path: |
+            firmware/build/atrea_controller.bin
+            firmware/build/atrea_controller.elf
+            firmware/build/bootloader/bootloader.bin
+            firmware/build/partition_table/partition-table.bin
+            firmware/build/atrea_controller.spdx
+          if-no-files-found: error
+          retention-days: 30
+
+  web:
+    name: Web (lint, typecheck, test, build, audit)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm run size
+      - run: npm audit --audit-level=high
+
+  python-tools:
+    name: Python tools (ruff, pytest)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: tools/rd5-probe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: pytest -q
+
+  workflows:
+    name: Workflow lint (actionlint, zizmor)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: actionlint
+        run: >
+          docker run --rm -v "$PWD":/repo -w /repo
+          rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+          -color
+      - name: zizmor
+        uses: zizmorcore/zizmor-action@1e39f8d373aa54ec2f761ee0c382a90848d21b38 # v0.10.0
+        with:
+          version: 1.34.0
+          advanced-security: false

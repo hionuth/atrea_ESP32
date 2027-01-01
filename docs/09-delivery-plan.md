@@ -32,7 +32,7 @@ flowchart LR
 
 ---
 
-## M0 — Foundations (S–M)
+## M0 — Foundations (S–M) — *in review*
 
 **Goal:** an empty but fully wired repository. Every later change lands through a green pipeline.
 
