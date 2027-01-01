@@ -111,11 +111,15 @@ jobs:
       - run: npm audit --audit-level=high
 
   python-tools:
-    name: Python tools (ruff, pytest)
+    name: Python tools (${{ matrix.tool }})
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        tool: [rd5-probe, rd5-sim]
     defaults:
       run:
-        working-directory: tools/rd5-probe
+        working-directory: tools/${{ matrix.tool }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

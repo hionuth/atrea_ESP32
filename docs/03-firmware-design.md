@@ -51,7 +51,7 @@ firmware/
   test/host/               GoogleTest suites for components/core
 web/                       PWA source (TypeScript), built and embedded into firmware
 tools/
-  rd5-sim/                 Python Modbus TCP RD5 simulator (CI + local dev)
+  rd5-sim/                 Python Modbus TCP simulator of both units (CI + local dev)
   rd5-probe/               Python read-only probe to check the register map on the real units
 ```
 
