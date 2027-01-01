@@ -11,3 +11,4 @@ All notable changes are recorded here. The format follows
 - Design documentation, ADRs 0001–0009 and the delivery plan.
 - M0 foundations: ESP-IDF firmware skeleton, portable core with host tests, web UI skeleton,
   read-only `rd5-probe` tool, and the CI and security pipeline.
+- `tools/rd5-sim`: Modbus TCP simulator of the DUPLEX 280 and 380 ECV5 units.

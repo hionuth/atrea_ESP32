@@ -66,8 +66,11 @@ Deliverables:
   - `H10510` fan-control method and the power scale on both units
   - temperature sentinels, airflow support, bypass candidate `H10205`
   - single-connection behaviour and whether single-register reads are exempt from the 5 s rule
-- `tools/rd5-sim`: a Modbus TCP simulator of an RD5 unit (pymodbus), seeded from the probe
-  results and enforcing the one-connection and 5 s rules. Used by CI and local development.
+- `tools/rd5-sim`: Modbus TCP simulator of both units. **Delivered early** (while waiting for
+  Modbus access), with the one-connection and 5 s rules, Atrea's control-source behaviour, and the
+  accept-then-close behaviour of a unit with Modbus disabled. In M1, its assumptions
+  ([tools/rd5-sim/README.md](../tools/rd5-sim/README.md#assumptions-to-replace-with-real-data-m1))
+  are replaced with probe results.
 - ESP32 bring-up: flash over USB, Wi-Fi STA with hard-coded dev credentials (dev build only,
   never committed), LED driver, button, serial log. Read and record the **chip revision**.
 

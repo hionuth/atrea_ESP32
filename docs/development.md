@@ -48,9 +48,16 @@ npm run dev          # local dev server
 npm run lint && npm run typecheck && npm test && npm run build && npm run size
 ```
 
-## rd5-probe
+## rd5-sim and rd5-probe
 
-See [tools/rd5-probe/README.md](../tools/rd5-probe/README.md).
+Run the two simulated units locally and point anything Modbus at them:
+
+```bash
+cd tools/rd5-sim && python3 -m rd5_sim      # ecv280 on 127.0.0.1:5020, ecv380 on :5021
+```
+
+See [tools/rd5-sim/README.md](../tools/rd5-sim/README.md) and
+[tools/rd5-probe/README.md](../tools/rd5-probe/README.md).
 
 ## Security checks
 

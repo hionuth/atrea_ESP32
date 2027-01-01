@@ -20,7 +20,9 @@ updates:
       web-dev:
         dependency-type: development
   - package-ecosystem: pip
-    directory: /tools/rd5-probe
+    directories:
+      - /tools/rd5-probe
+      - /tools/rd5-sim
     schedule:
       interval: weekly
     cooldown:

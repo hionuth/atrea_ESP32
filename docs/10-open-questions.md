@@ -17,6 +17,8 @@
 | Q11 | Can Tailscale Serve on your subnet-router host proxy HTTPS to a LAN IP (clean certificate for remote use)? | Try on your setup | M3 |
 | Q12 | Does writing `H10708` and the source registers wear the unit's non-volatile memory? Atrea documents no limit | Ask Atrea support. Until then the write budget applies | M4 |
 | Q13 | Meaning of `C10509` (needed for mode 3 availability) | Probe and Atrea full table | M4 |
+| Q14 | How does the unit answer reads of undocumented addresses, invalid values and writes outside the "normal control" set (exception codes, or silent acceptance)? | Probe reads in M1. Invalid writes only in M4, on registers from the allow-list | M1/M4 |
+| Q15 | At which averaged outdoor temperature does automatic season switching (`H11401 = 2/3`) change season? | Unit web UI settings | M5 |
 
 ## Risks
 
