@@ -20,8 +20,18 @@ All notable changes are recorded here. The format follows
   unit. The firmware polls both units and shows their health on the LED. Still monitoring-only:
   CI fails if any Modbus write code is linked into the image.
 - First run on the ATOM Lite (see docs/research/device-bringup.md).
+- HTTPS web server (M2): device-generated ECDSA P-256 certificate, HTTP→HTTPS redirect,
+  `atrea.local` (mDNS), sign-in with PBKDF2-SHA256 password hashes, sessions, per-address and
+  global brute-force protection, CSRF header check, security headers, read-only REST API
+  (`/api/me`, `/api/units`, `/api/units/{id}`, `/api/health`) and an authenticated WebSocket that
+  pushes unit snapshots.
 
 ### Fixed
+
+- Found on the device: main-task stack overflow during certificate generation; PBKDF2 cost
+  tuned (20,000 iterations took 3.1 s, now 4,000); factory reset now also wipes accounts and the
+  TLS key; WebSocket authentication and registration moved to ESP-IDF 5.5's handshake callbacks;
+  full certificate fingerprint in the log.
 
 - A unit's failure reason is now reported even before its first successful poll.
 - Modbus transport timeouts use the monotonic clock directly (immune to SNTP time changes).

@@ -40,7 +40,8 @@ DeviceConfig loadConfig();
 /// Stores the configuration in NVS.
 esp_err_t saveConfig(const DeviceConfig& config);
 
-/// Erases the stored configuration (factory reset); Kconfig defaults apply afterwards.
+/// Factory reset: erases the stored configuration, accounts and TLS identity. Kconfig defaults
+/// apply afterwards; a new certificate and (dev) admin are created at the next boot.
 esp_err_t eraseConfig();
 
 }  // namespace atrea::platform

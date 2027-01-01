@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Start-up and the status loop. Monitoring only in this release: the firmware contains no
-// Modbus write path that the application can reach (ADR-0006, delivery plan M2).
+// Modbus write path (ADR-0006, delivery plan M2; CI checks the linked image).
 
 #include <array>
 
@@ -12,6 +12,7 @@
 #include "atrea/platform/status_led.hpp"
 #include "atrea/platform/time_sync.hpp"
 #include "atrea/platform/unit_task.hpp"
+#include "atrea/platform/web_server.hpp"
 #include "atrea/platform/wifi.hpp"
 #include "esp_app_desc.h"
 #include "esp_chip_info.h"
@@ -97,6 +98,10 @@ extern "C" void app_main(void) {
     if (config.units[i].enabled()) {
       ESP_ERROR_CHECK(platform::startUnitTask(i, config.units[i], config.pollSpacingMs));
     }
+  }
+
+  if (platform::startWebServer(config) != ESP_OK) {
+    ESP_LOGE(kTag, "web server failed to start; monitoring continues without it");
   }
 
   std::array<platform::UnitSnapshot, platform::kUnitCount> units{};

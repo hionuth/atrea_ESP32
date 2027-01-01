@@ -32,3 +32,39 @@ still had Modbus TCP disabled). House-specific addresses are left out (public re
    them (hardening, no failure observed).
 4. **Docker build through the macOS shared folder truncated an object file.** Builds now use a
    container-local build directory (see the development guide).
+
+## 2027-01-01 — HTTPS server, sign-in and API (PR #6)
+
+Tested from the Mac against the device (units still simulated), with a scripted end-to-end check of
+20 cases: 401 without a session, wrong password, unknown user, CSRF header, correct sign-in, cookie
+attributes, five security headers, `/api/me`, `/api/units`, `/api/health`, WebSocket with and
+without a session, logout. **All 20 pass.**
+
+| Item | Result |
+|------|--------|
+| TLS identity | ECDSA P-256 key and self-signed certificate generated on the device in **0.6 s**. Subject `CN=atrea.local`, SAN `DNS:atrea.local`. The logged SHA-256 fingerprint matches the one the browser/openssl sees |
+| TLS handshake | about **0.9–1.0 s** per new connection (ESP32 rev v1.1, no ECC hardware) |
+| Sign-in | about **1.6 s** in total (handshake plus PBKDF2 with 4,000 iterations). Wrong password 1.5 s and unknown user 1.6 s: no username timing leak |
+| `/api/units` | 1.4 KB JSON, about 0.9 s including the handshake |
+| Memory | free heap about 137 KB with the web server running, minimum 112–117 KB after the test |
+| mDNS | `atrea.local` resolves from macOS (the first lookup after boot can be slow) |
+| HTTP | port 80 answers 301 to `https://<device-ip>/` |
+
+### Findings and fixes
+
+1. **Main task stack overflow while generating the certificate.** mbedTLS key generation and
+   signing need far more than ESP-IDF's 3.5 KB default, so the device boot-looped.
+   `CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192`.
+2. **PBKDF2 cost.** 20,000 iterations took **3.1 s** on this chip, which would block the web
+   server that long per sign-in. The default is now 4,000 (about 1.0 s measured at creation).
+3. **Factory reset kept the accounts and TLS key.** It now erases the `atrea`, `auth` and `tls`
+   namespaces, so a forgotten password can be recovered with the button.
+4. **The WebSocket handler isn't called on the handshake in ESP-IDF 5.5** (no snapshot was sent,
+   and unauthenticated clients weren't closed). Authentication moved to `ws_pre_handshake_cb`
+   (unauthenticated clients are now refused *before* the upgrade). Registration moved to
+   `ws_post_handshake_cb`, which queues the first snapshot.
+5. **Logged certificate fingerprint was one byte short** (buffer size). Fixed.
+6. **The Mac's DHCP address changed** (so the device couldn't reach the simulator). Reserve
+   addresses for every machine the device talks to, as for the units.
+7. Python's resolver on macOS doesn't resolve `atrea.local` reliably, while the system resolver
+   does. Test scripts connect by IP and send `atrea.local` as TLS SNI and Host.

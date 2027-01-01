@@ -1,5 +1,16 @@
 # 06 — Web API and UI
 
+## Implementation status
+
+| Part | Status |
+|------|--------|
+| HTTPS on 443 with a device-generated ECDSA P-256 certificate, HTTP→HTTPS redirect, `atrea.local` via mDNS | **Done** (M2) |
+| Sign-in, sessions, lockout, CSRF header, security headers | **Done** (M2) |
+| `/api/auth/login`, `/api/auth/logout`, `/api/me`, `/api/units`, `/api/units/{id}`, `/api/health` | **Done** (M2) |
+| WebSocket `/api/ws` | **Done, simplified:** the upgrade is refused without a valid session cookie (pre-handshake check). The server pushes a full `snapshot` right after connecting, when any unit changes (at most once a second) and every 15 s; deltas may come later |
+| The PWA | Next pull request. The device serves a placeholder page until then |
+| Setup access point, users API, OTA, control endpoints | Later milestones |
+
 ## Transport
 
 - **HTTPS only** on port 443, served by `esp_https_server`. Port 80 only redirects to HTTPS.
@@ -7,8 +18,8 @@
 - Certificate: generated on the device at first setup (ECDSA P-256, SAN = `atrea.local` and the
   device's IP) or uploaded by the admin. See [07-security.md](07-security.md#transport-security)
   for how the phone comes to trust it.
-- At most **2 concurrent TLS sessions** (RAM budget, about 40 KB each without PSRAM). Keep-alive
-  is on. The WebSocket reuses its session.
+- At most **3 open sockets** on the HTTPS server, with least-recently-used purging. mbedTLS uses
+  dynamic record buffers to keep each TLS session small (no PSRAM). Keep-alive is on.
 
 ## Authentication flow
 

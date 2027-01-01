@@ -16,6 +16,7 @@
 | — | [ADRs](adr/README.md) | Record of architectural decisions |
 | — | [Research sources](research/sources.md) | Where the register map and behaviour come from |
 | — | [Web UI observations](research/web-ui-observations.md) | Reference values from the units' own UI, for cross-checking |
+| — | [Vulnerability triage](security/triage.md) | Known CVEs in shipped dependencies and why they don't apply |
 | — | [Device bring-up log](research/device-bringup.md) | Results and findings from running the firmware on the ATOM Lite |
 
 ## Conventions

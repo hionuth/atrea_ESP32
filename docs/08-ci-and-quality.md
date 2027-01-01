@@ -59,7 +59,7 @@ flowchart LR
 | Secrets | gitleaks (full history on push, diff on PR) | any finding |
 | Dependencies | OSV-Scanner on `web/package-lock.json`, `tools/**/requirements*.txt`, and the ESP-IDF component lock file | known vulnerability, unless listed with a justification in `osv-scanner.toml` |
 | Dependencies | `npm audit --audit-level=high` | high or critical |
-| Firmware SBOM | Espressif `esp-idf-sbom` (SPDX from the build, checked against NVD) | a CVE affecting a component in use, unless triaged in `docs/security/triage.md` |
+| Firmware SBOM | Espressif `esp-idf-sbom` (SPDX from the build, checked against NVD), with VEX statements (`security/vex/statements.yaml`, turned into OpenVEX per build) for triaged CVEs | a CVE affecting a component in use, unless triaged in [`docs/security/triage.md`](security/triage.md). Each triage claim is backed by a CI check, for example that the vulnerable functions aren't linked |
 | Dependency changes | `actions/dependency-review-action` | new dependency with a known vulnerability or a disallowed license |
 | Workflow security | actionlint, zizmor | any finding |
 | Tests | GoogleTest (host), Vitest (web), pytest (simulator, probe) | any failure. Core line coverage < 80 % |

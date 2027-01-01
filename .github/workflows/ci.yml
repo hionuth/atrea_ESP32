@@ -41,30 +41,36 @@ jobs:
           if grep -q "violation\|< 0.2 s" "$RUNNER_TEMP/sim.log"; then
             echo "::error::the poll planner violated the batch-spacing rule"; exit 1
           fi
-      - name: clang-tidy (core and transport; platform code is covered by CodeQL firmware + cppcheck)
+      - name: clang-tidy (portable components; platform code is covered by CodeQL firmware + cppcheck)
         run: >
-          find firmware/components/core firmware/components/transport -name '*.cpp'
+          find firmware/components/core firmware/components/transport firmware/components/crypto
+          firmware/components/webapi -name '*.cpp'
           -exec clang-tidy --quiet -p build/host {} +
       - name: cppcheck
         run: >
           cppcheck --quiet --enable=warning,style,performance,portability --std=c++17
           --error-exitcode=1 --inline-suppr
           -I firmware/components/core/include -I firmware/components/transport/include
+          -I firmware/components/crypto/include -I firmware/components/webapi/include
+          -I build/host/_deps/cjson-src
           firmware/components/core/src firmware/components/transport/src
+          firmware/components/crypto/src firmware/components/webapi/src
       - name: cppcheck (ESP32 platform code, without ESP-IDF headers)
         run: >
           cppcheck --quiet --enable=warning,style,performance,portability --std=c++17
           --error-exitcode=1 --inline-suppr --suppress=missingInclude
           --suppress=missingIncludeSystem --suppress=unknownMacro
           -I firmware/components/core/include -I firmware/components/transport/include
-          -I firmware/components/platform/include
+          -I firmware/components/platform/include -I firmware/components/crypto/include
+          -I firmware/components/webapi/include
           firmware/components/platform/src firmware/main
-      - name: Coverage (core >= 80 % lines)
+      - name: Coverage (portable components >= 80 % lines)
         run: |
           cmake -S firmware/test/host -B build/cov -G Ninja -DATREA_SANITIZE=OFF -DATREA_COVERAGE=ON
           cmake --build build/cov
           ctest --test-dir build/cov
-          gcovr -r . --filter firmware/components/core/ --fail-under-line 80 build/cov
+          gcovr -r . --filter firmware/components/core/ --filter firmware/components/webapi/ \
+            --filter firmware/components/crypto/ --fail-under-line 80 build/cov
 
   firmware:
     name: Firmware build (ESP-IDF)
@@ -98,13 +104,31 @@ jobs:
             echo "::error::Modbus write code is linked into the firmware"; exit 1
           fi
           echo "OK: no Modbus write symbols in the image"
+      - name: Only cJSON's parser is linked (VEX claims in docs/security/triage.md)
+        working-directory: firmware
+        run: |
+          source "$IDF_PATH/export.sh" >/dev/null
+          if xtensa-esp32-elf-nm -C build/atrea_controller.elf | grep -E "cJSONUtils|cJSON_Print|print_string|cJSON_Compare"; then
+            echo "::error::vulnerable cJSON code is linked; update docs/security/triage.md and the VEX file"; exit 1
+          fi
+          echo "OK: no cJSON_Utils, print or compare code in the image"
       - name: SBOM and vulnerability check (esp-idf-sbom)
         working-directory: firmware
         run: |
           source "$IDF_PATH/export.sh" >/dev/null
           pip install --quiet esp-idf-sbom==1.5.0
           esp-idf-sbom create build/project_description.json --output-file build/atrea_controller.spdx
-          esp-idf-sbom check build/atrea_controller.spdx
+          esp-idf-sbom vex update build/atrea_controller.spdx ../security/vex/statements.yaml \
+            --output-file build/atrea_controller.openvex.json
+          # Retry only tool errors (exit 128, e.g. NVD API outages); findings fail at once.
+          for attempt in 1 2 3; do
+            rc=0
+            esp-idf-sbom check --vex build/atrea_controller.openvex.json build/atrea_controller.spdx || rc=$?
+            if [ "$rc" -ne 128 ]; then exit "$rc"; fi
+            echo "::warning::esp-idf-sbom could not reach NVD (attempt $attempt), retrying in 60 s"
+            sleep 60
+          done
+          exit 128
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: firmware-${{ github.sha }}
@@ -114,6 +138,7 @@ jobs:
             firmware/build/bootloader/bootloader.bin
             firmware/build/partition_table/partition-table.bin
             firmware/build/atrea_controller.spdx
+            firmware/build/atrea_controller.openvex.json
           if-no-files-found: error
           retention-days: 30
 

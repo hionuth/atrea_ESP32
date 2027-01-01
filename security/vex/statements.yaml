@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# VEX statements for the firmware, in esp-idf-sbom's YAML format. CI turns them into an OpenVEX
+# document for the SBOM of each build (esp-idf-sbom vex update) and checks with it.
+# Every claim here is explained in docs/security/triage.md and backed by a CI check.
+format-version: 1
+packages:
+  - package: cpe:2.3:a:davegamble:cjson:1.7.19:*:*:*:*:*:*:*
+    vulnerabilities:
+      - cve: CVE-2026-67215
+        status: not_affected
+        justification: vulnerable_code_not_present
+        detail: >-
+          Uncontrolled recursion in cJSON_Utils JSON Patch (cJSONUtils_ApplyPatches*). The firmware
+          links only cJSON's parser; CI fails if any cJSONUtils symbol is in the image.
+      - cve: CVE-2026-16554
+        status: not_affected
+        justification: vulnerable_code_not_present
+        detail: >-
+          Integer overflow in print_string_ptr() when printing ~858 million control characters.
+          The firmware never prints with cJSON; CI fails if any cJSON_Print symbol is in the image.
+          Request bodies are capped at 8 KB.
+      - cve: CVE-2026-67216
+        status: not_affected
+        justification: vulnerable_code_not_present
+        detail: >-
+          Exponential time in cJSON_Compare(). Never called; CI fails if cJSON_Compare is in the
+          image.
+      - cve: CVE-2026-67217
+        status: not_affected
+        justification: vulnerable_code_not_present
+        detail: >-
+          Non-atomic JSON Patch in cJSON_Utils. CI fails if any cJSONUtils symbol is in the image.
