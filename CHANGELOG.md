@@ -26,6 +26,10 @@ All notable changes are recorded here. The format follows
   (`/api/me`, `/api/units`, `/api/units/{id}`, `/api/health`) and an authenticated WebSocket that
   pushes unit snapshots.
 
+- Phone web app (M2): sign-in, dashboard with a card per unit, unit detail, live updates over
+  WebSocket with reconnect and polling fallback, light/dark theme, installable. Embedded in the
+  firmware (about 11 KB gzipped).
+
 ### Fixed
 
 - Found on the device: main-task stack overflow during certificate generation; PBKDF2 cost

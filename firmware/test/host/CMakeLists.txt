@@ -60,6 +60,7 @@ add_subdirectory(../../components/core core)
 add_subdirectory(../../components/transport transport)
 add_subdirectory(../../components/crypto crypto)
 add_subdirectory(../../components/webapi webapi)
+add_subdirectory(../../components/webui webui)
 
 enable_testing()
 include(GoogleTest)
@@ -83,8 +84,9 @@ add_executable(webapi_tests
     webapi/auth_test.cpp
     webapi/crypto_test.cpp
     webapi/json_test.cpp
+    webapi/webui_test.cpp
 )
-target_link_libraries(webapi_tests PRIVATE atrea_webapi atrea_crypto cjson GTest::gtest_main)
+target_link_libraries(webapi_tests PRIVATE atrea_webapi atrea_crypto atrea_webui cjson GTest::gtest_main)
 target_compile_options(webapi_tests PRIVATE -Wall -Wextra -Werror)
 gtest_discover_tests(webapi_tests)
 

@@ -115,9 +115,14 @@ Coverage: configure with `-DATREA_SANITIZE=OFF -DATREA_COVERAGE=ON`, then
 ```bash
 cd web
 npm ci
-npm run dev          # local dev server
 npm run lint && npm run typecheck && npm test && npm run build && npm run size
+node scripts/embed.mjs   # embed dist/ into the firmware (then rebuild the firmware)
+
+# Develop against a real device (API and WebSocket proxied; sign in as usual):
+ATREA_DEVICE=https://192.0.2.20 npm run dev
 ```
+
+Without `embed.mjs` the firmware embeds a placeholder page instead of the app.
 
 ## rd5-sim and rd5-probe
 

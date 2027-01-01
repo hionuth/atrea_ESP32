@@ -7,8 +7,14 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.strict,
   {
+    // TypeScript checks identifiers itself; ESLint's no-undef doesn't know DOM/Node types.
+    files: ["**/*.{ts,tsx}"],
+    rules: { "no-undef": "off" },
+  },
+  {
+    files: ["scripts/**/*.mjs", "eslint.config.js"],
     languageOptions: {
-      globals: { document: "readonly", console: "readonly", process: "readonly", URL: "readonly" },
+      globals: { console: "readonly", process: "readonly", URL: "readonly" },
     },
   },
 );

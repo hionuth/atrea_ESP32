@@ -13,6 +13,7 @@
 #include "atrea/platform/tls_identity.hpp"
 #include "atrea/platform/wifi.hpp"
 #include "atrea/webapi/api.hpp"
+#include "atrea/webui/assets.hpp"
 #include "esp_app_desc.h"
 #include "esp_check.h"
 #include "esp_http_server.h"
@@ -236,23 +237,23 @@ esp_err_t apiHandler(httpd_req_t* req) {
   return httpd_resp_send(req, response.body, static_cast<ssize_t>(response.length));
 }
 
-// Placeholder until the PWA is embedded (next pull request).
+// The embedded web app (docs/06-web-api-and-ui.md#the-pwa). Hash routing: no server routes.
 esp_err_t staticHandler(httpd_req_t* req) {
-  static constexpr char kPage[] =  // NOLINT(cppcoreguidelines-avoid-c-arrays)
-      "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
-      "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-      "<title>Atrea</title></head><body style=\"font-family:system-ui;margin:2rem\">"
-      "<h1>Atrea controller</h1><p>The web app arrives with the next firmware update.</p>"
-      "<p>API: <code>POST /api/auth/login</code>, then <code>/api/units</code> and "
-      "<code>/api/health</code>.</p></body></html>";
-  if (std::strcmp(req->uri, "/") != 0 && std::strcmp(req->uri, "/index.html") != 0) {
+  securityHeaders(req);
+  const webui::Asset* asset = webui::findAsset(req->uri);
+  if (asset == nullptr) {
     httpd_resp_set_status(req, "404 Not Found");
-    securityHeaders(req);
+    httpd_resp_set_type(req, "text/plain");
     return httpd_resp_send(req, "Not found", HTTPD_RESP_USE_STRLEN);
   }
-  httpd_resp_set_type(req, "text/html; charset=utf-8");
-  securityHeaders(req);
-  return httpd_resp_send(req, kPage, sizeof(kPage) - 1);
+  httpd_resp_set_type(req, asset->mimeType);
+  if (asset->gzipped) {
+    httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
+  }
+  httpd_resp_set_hdr(req, "Cache-Control",
+                     asset->immutable ? "public, max-age=31536000, immutable" : "no-cache");
+  return httpd_resp_send(req, reinterpret_cast<const char*>(asset->data),  // NOLINT
+                         static_cast<ssize_t>(asset->size));
 }
 
 void pushSnapshot(bool force);
@@ -437,8 +438,9 @@ esp_err_t startWebServer(const DeviceConfig& config) {
   ESP_RETURN_ON_ERROR(esp_timer_start_periodic(timer, 1000 * 1000), kTag, "timer");
 
   startMdns();
-  ESP_LOGI(kTag, "web server ready: https://atrea.local/ (certificate %s)",
-           server.tls.fingerprint.data());
+  ESP_LOGI(kTag, "web server ready: https://atrea.local/ (certificate %s)%s",
+           server.tls.fingerprint.data(),
+           webui::isPlaceholder() ? " [web app not embedded: placeholder page]" : "");
   return ESP_OK;
 }
 

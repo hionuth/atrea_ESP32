@@ -8,7 +8,7 @@
 | Sign-in, sessions, lockout, CSRF header, security headers | **Done** (M2) |
 | `/api/auth/login`, `/api/auth/logout`, `/api/me`, `/api/units`, `/api/units/{id}`, `/api/health` | **Done** (M2) |
 | WebSocket `/api/ws` | **Done, simplified:** the upgrade is refused without a valid session cookie (pre-handshake check). The server pushes a full `snapshot` right after connecting, when any unit changes (at most once a second) and every 15 s; deltas may come later |
-| The PWA | Next pull request. The device serves a placeholder page until then |
+| The PWA | **Done** (M2, read-only): sign-in, dashboard, unit detail, live updates with a polling fallback, light/dark, installable via the manifest. About 11 KB gzipped, embedded in the firmware. No service worker yet (needs a certificate the phone trusts, M3) |
 | Setup access point, users API, OTA, control endpoints | Later milestones |
 
 ## Transport
@@ -84,7 +84,9 @@ The server sends a snapshot on connect, then deltas. The client sends `{"type":"
 
 | Aspect | Choice |
 |--------|--------|
-| Stack | TypeScript + [Preact](https://preactjs.com/) + Vite, no CSS framework (small hand-written CSS). Preact JSX via `tsconfig.json`, without `@preact/preset-vite` |
+| Stack | TypeScript + [Preact](https://preactjs.com/) + Vite, no CSS framework (small hand-written CSS). Preact JSX via `tsconfig.json`, without `@preact/preset-vite`. No inline scripts or styles, so the strict CSP holds (a test checks rendered components; the module-preload polyfill is off) |
+| Routing | Hash routes (`#/`, `#/unit/1`), so the device needs no server-side routes |
+| Embedding | `npm run build`, then `node scripts/embed.mjs` writes `firmware/components/webui/generated/assets.cpp` (git-ignored): each file gzipped, content-hashed `/assets/*` cached as immutable, the rest `no-cache`. CI passes it from the web job to the firmware job and fails if the placeholder was embedded instead |
 | Size budget | ≤ 150 KB gzipped total, embedded in the firmware image and served with `Content-Encoding: gzip` and long-cache hashed filenames |
 | Install | Web App Manifest, so it can be added to the home screen. Service worker for an app-shell cache, which needs a trusted HTTPS certificate on the phone |
 | Offline | Shows "device unreachable" with the last known state. No offline control |

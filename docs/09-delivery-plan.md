@@ -95,7 +95,8 @@ Deliverables:
   REST endpoints for read-only use, WebSocket updates. **Done** (snapshots rather than deltas for
   now; first admin from the dev config until the setup access point exists).
 - First-time setup via soft-AP (Wi-Fi, admin account, unit IPs).
-- PWA: sign-in, dashboard, unit detail (read-only), settings (units, users).
+- PWA: sign-in, dashboard, unit detail (read-only), settings (units, users). **Sign-in,
+  dashboard and unit detail done**, with live updates. Settings come with the setup access point.
 - `docs/api/openapi.yaml`.
 
 Acceptance:

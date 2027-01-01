@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: Apache-2.0
+// Shapes of the device API responses (docs/06-web-api-and-ui.md).
+
+export type ControlSource = "manual" | "schedule" | "temporary";
+
+export interface Control {
+  sources: { power: ControlSource; mode: ControlSource; temperature: ControlSource; zone: ControlSource };
+  power: number;
+  mode: string;
+  temperature: number;
+  zone: string;
+}
+
+export interface Sensors {
+  outdoor: number | null;
+  supply: number | null;
+  extract: number | null;
+  exhaust: number | null;
+  indoor: number | null;
+  outdoor_average: number | null;
+}
+
+export interface Alarm {
+  id: string;
+  severity: "alarm" | "warning";
+  description: string;
+}
+
+export interface Unit {
+  id: number;
+  name: string;
+  enabled: boolean;
+  online: boolean;
+  last_error: string;
+  age_s: number | null;
+  stale: boolean;
+  control: Control | null;
+  sensors: Sensors;
+  season: "heating" | "non-heating" | null;
+  airflow: { supply_requested: number; extract_requested: number; supply_actual: number; extract_actual: number };
+  outputs: { m1_mv: number; m2_mv: number; heating: boolean };
+  config: {
+    fan_control: string | null;
+    bypass_fitted: boolean;
+    circulation_damper: boolean;
+    filter_period_days: number;
+  };
+  alarms: Alarm[];
+  clock: string | null;
+}
+
+export interface Me {
+  username: string;
+  role: "admin" | "viewer";
+}
+
+export interface Health {
+  firmware: string;
+  idf: string;
+  uptime_s: number;
+  free_heap: number;
+  min_free_heap: number;
+  rssi: number;
+  time_synced: boolean;
+}
+
+export interface Snapshot {
+  type: "snapshot";
+  units: Unit[];
+}
