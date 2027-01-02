@@ -4,8 +4,8 @@
 import { useEffect, useState } from "preact/hooks";
 
 import { api, ApiError, type ControlReply } from "../api";
-import { formatMode, formatSource } from "../format";
-import type { Job, Unit } from "../types";
+import { formatMode } from "../format";
+import type { ControlSource, Job, Unit } from "../types";
 
 const POLL_MS = 2000;
 const LEVELS = ["Off", "Low (night)", "High (day)"];
@@ -186,11 +186,26 @@ export function Controls({ unit }: { unit: Unit }) {
         </p>
       )}
       <p class="muted small">
-        A change made while the unit runs its schedule lasts until the schedule's next step (temporary). “Take manual
-        control” keeps it until you change it again.
+        With <strong>Schedule</strong>, a change lasts until the schedule's next step. <strong>Manual</strong> keeps it
+        until you change it again.
       </p>
     </section>
   );
+}
+
+/** Which choice of the Schedule | Manual switch is lit, and the line under it. */
+export function sourceChoice(source: ControlSource): { selected: "schedule" | "manual"; note: string } {
+  switch (source) {
+    case "manual":
+      return { selected: "manual", note: "Kept until you change it." };
+    case "temporary":
+      return {
+        selected: "schedule",
+        note: "Temporary change: the schedule takes over at its next step. Tap Schedule to return now.",
+      };
+    case "schedule":
+      return { selected: "schedule", note: "Follows the unit's weekly schedule." };
+  }
 }
 
 function SourceLine({
@@ -205,20 +220,29 @@ function SourceLine({
   send: (action: string, call: () => Promise<ControlReply>) => Promise<void>;
 }) {
   const source = unit.control?.sources[parameter] ?? "manual";
-  const toSchedule = source === "manual";
+  const { selected, note } = sourceChoice(source);
+  const choose = (target: "schedule" | "manual") =>
+    void send("control-source", () => api.setSource(unit.id, parameter, target));
+  // A lit choice is already in effect, except Schedule during a temporary change: tapping it
+  // ends the override.
+  const inEffect = (target: "schedule" | "manual") => target === source;
   return (
-    <p class="muted small">
-      Now: {formatSource(source)}.{" "}
-      <button
-        type="button"
-        class="link"
-        disabled={running}
-        onClick={() =>
-          void send("control-source", () => api.setSource(unit.id, parameter, toSchedule ? "schedule" : "manual"))
-        }
-      >
-        {toSchedule ? "Hand back to the unit's schedule" : "Take manual control"}
-      </button>
-    </p>
+    <div class="source">
+      <div class="segmented" role="group" aria-label={`${parameter === "power" ? "Power" : "Mode"} controlled by`}>
+        {(["schedule", "manual"] as const).map((target) => (
+          <button
+            type="button"
+            key={target}
+            aria-pressed={selected === target}
+            class={selected === target ? "on" : ""}
+            disabled={running || inEffect(target)}
+            onClick={() => choose(target)}
+          >
+            {target === "schedule" ? "Schedule" : "Manual"}
+          </button>
+        ))}
+      </div>
+      <p class="muted small">{note}</p>
+    </div>
   );
 }
