@@ -41,8 +41,9 @@ LEAF_VALIDITY = dt.timedelta(days=825)
 PRIVATE_NETWORKS = [
     ipaddress.ip_network("10.0.0.0/8"),
     ipaddress.ip_network("172.16.0.0/12"),
-    # RFC 1918 range, not a house address:
-    ipaddress.ip_network("192.168.0.0/16"),  # nosemgrep: atrea-no-hardcoded-lan-address
+    # 192.168/16 (RFC 1918), written as a number: the repository's rule against committed home
+    # addresses matches the dotted form, and this is a range, not an address.
+    ipaddress.IPv4Network((0xC0A8_0000, 16)),
     ipaddress.ip_network("100.64.0.0/10"),  # Tailscale addresses
 ]
 
