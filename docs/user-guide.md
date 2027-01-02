@@ -8,6 +8,7 @@ DUPLEX ventilation units on your phone. This guide is for the people who live wi
 - [The light on the controller](#the-light-on-the-controller)
 - [First-time setup](#first-time-setup)
 - [Everyday use](#everyday-use)
+- [Changing the units](#changing-the-units)
 - [Trust the controller's certificate](#trust-the-controllers-certificate)
 - [Add the app to your home screen](#add-the-app-to-your-home-screen)
 - [Remote access with Tailscale](#remote-access-with-tailscale)
@@ -77,10 +78,37 @@ Open **https://atrea.local** (or the controller's IP address) and sign in.
 - Values update live. "Live" at the top means the connection is up; "Reconnecting" means the app
   is catching up.
 
-This version only **shows** the units. Changing power and schedules from the phone comes in later
-releases.
-
 Any restart of the controller (settings change, update) signs everyone out; sign in again.
+
+## Changing the units
+
+Admins can change the units from the unit page, once control is switched on.
+
+**Switch it on** in Settings → Ventilation units → **Allow control of the units**, and save (the
+controller restarts). It's off on a new or reset controller, and importing a backup never turns it
+on. On a new installation, make one test change and check that it shows on the unit's own control
+panel (or in Atrea's web interface) before relying on it.
+
+On the unit page, the **Control** card offers:
+
+- **Power:** a slider within the range the unit allows (for example 12–100 %, or Off), or
+  Off / Low / High on units with constant-pressure fan control. Units whose power is set by
+  external inputs can't be changed here.
+- **Mode:** only the modes the unit's configuration offers.
+- **Schedule or manual:** while the unit runs its weekly schedule, a change lasts until the
+  schedule's next step (the unit shows it as *temporary*). **Take manual control** keeps your
+  value until you change it again; **Hand back to the unit's schedule** returns to the programme.
+- **Filters replaced** resets the filter-change interval; **Reset alarms** acknowledges the
+  alarms the unit lets you reset.
+
+Each change is sent, then read back from the unit: the card says "Done" when the unit confirms
+it, usually within 10–20 seconds. It may take longer while the unit is starting up, running down
+or defrosting; after 90 seconds without confirmation it reports a failure. A setting changed less
+than 10 seconds ago waits a moment before it is written again.
+
+The controller only ever writes the settings Atrea lets users change (power, mode, their control
+source, filter and alarm reset), never the installer's configuration. **Settings → Change log**
+lists the latest changes: who, which unit, old and new value, and the result.
 
 ## Trust the controller's certificate
 
@@ -196,6 +224,7 @@ An older version is refused unless you tick **Allow an older version**.
 | The browser warns about the certificate | [Trust the controller's certificate](#trust-the-controllers-certificate). If you already did: the controller's IP may have changed (re-run `enroll`), or the certificate expired (Settings → Certificate shows the date). |
 | "Too many failed sign-in attempts" | Wait; the delay grows with repeated failures from the same device and is at most 15 minutes. |
 | Forgot the admin password | Another admin can set a new one. Otherwise, a [factory reset](#factory-reset). |
+| A change on the unit page failed | "Control is switched off": see [Changing the units](#changing-the-units). "Didn't confirm in time": the unit may be in start-up or defrost; try again later. "Not allowed": the unit's configuration doesn't offer that value. |
 | An update was refused | The message says why: not signed with your key, an older version, or not a firmware file. |
 | The controller restarted by itself | Settings → Diagnostics shows the reason and, after a crash, a report you can download for a bug report. |
 

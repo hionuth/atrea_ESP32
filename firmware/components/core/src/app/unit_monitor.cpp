@@ -14,8 +14,8 @@ int32_t diff(uint32_t a, uint32_t b) { return static_cast<int32_t>(a - b); }
 
 }  // namespace
 
-UnitMonitor::UnitMonitor(ModbusReader& reader, uint32_t spacingMs)
-    : reader_(&reader), planner_(spacingMs) {}
+UnitMonitor::UnitMonitor(ModbusClient& client, uint32_t spacingMs)
+    : client_(&client), planner_(spacingMs) {}
 
 void UnitMonitor::start(uint32_t nowMs) {
   planner_.reset(nowMs);
@@ -32,6 +32,7 @@ uint32_t UnitMonitor::backoffMs(uint16_t failures) {
 }
 
 uint32_t UnitMonitor::step(uint32_t nowMs) {
+  job_.expire(nowMs);
   if (waitingToRetry_ && diff(retryAtMs_, nowMs) > 0) {
     return static_cast<uint32_t>(diff(retryAtMs_, nowMs));
   }
@@ -39,12 +40,25 @@ uint32_t UnitMonitor::step(uint32_t nowMs) {
     planner_.reset(nowMs);  // after a reconnect, re-read configuration first
     needsReset_ = false;
   }
+  if (job_.wantsSlot() && planner_.claimSlotForWrite(nowMs)) {
+    const bool done = job_.step(*client_, state_, budget_, controlEnabled_, nowMs);
+    ++revision_;  // the job reads control values into the state
+    if (done) {
+      planner_.expedite(poll::BatchId::kControl, nowMs);  // show the result everywhere soon
+      if (job_.status().request.action == policy::Action::kResetAlarms ||
+          job_.status().request.action == policy::Action::kResetFilter) {
+        planner_.expedite(poll::BatchId::kAlarmsA, nowMs);
+        planner_.expedite(poll::BatchId::kAlarmsB, nowMs);
+      }
+    }
+    return std::max<uint32_t>(planner_.msUntilSlot(nowMs), 50U);
+  }
   const auto id = planner_.next(nowMs);
   if (!id) {
     return std::max<uint32_t>(planner_.msUntilSlot(nowMs), 50U);
   }
   const auto& b = poll::batch(*id);
-  const auto response = reader_->read(b.function, b.address, b.count);
+  const auto response = client_->read(b.function, b.address, b.count);
   if (model::apply(state_, *id, response, nowMs)) {
     ++revision_;
   }

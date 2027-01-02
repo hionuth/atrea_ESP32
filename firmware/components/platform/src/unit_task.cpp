@@ -6,6 +6,7 @@
 #include <optional>
 
 #include "atrea/app/unit_monitor.hpp"
+#include "atrea/platform/control_service.hpp"
 #include "atrea/platform/state_store.hpp"
 #include "atrea/platform/wifi.hpp"
 #include "atrea/transport/modbus_tcp_client.hpp"
@@ -38,10 +39,14 @@ uint32_t nowMs() { return static_cast<uint32_t>(esp_timer_get_time() / 1000); }
 
 void run(void* arg) {
   auto& rt = *static_cast<Runtime*>(arg);
+  registerUnitTask(rt.index, xTaskGetCurrentTaskHandle());
+  rt.monitor.setControlEnabled(controlEnabled());
   waitForWifi(UINT32_MAX);
   rt.monitor.start(nowMs());
   uint32_t published = 0;
   bool wasOnline = false;
+  uint32_t reportedJob = 0;
+  auto reportedState = policy::JobState::kIdle;
   for (;;) {
     if (rt.stop.load()) {
       // Closing sends a FIN, so the unit frees its only Modbus TCP connection slot now. After a
@@ -50,7 +55,17 @@ void run(void* arg) {
       rt.stopped.store(true);
       vTaskSuspend(nullptr);
     }
+    PendingRequest pending;
+    if (takeRequest(rt.index, pending)) {
+      rt.monitor.submit(pending.id, pending.request, pending.user.data(), nowMs());
+    }
     const uint32_t waitMs = rt.monitor.step(nowMs());
+    const policy::JobStatus& job = rt.monitor.job();
+    if (job.id != 0 && (job.id != reportedJob || job.state != reportedState)) {
+      reportJob(rt.index, job);
+      reportedJob = job.id;
+      reportedState = job.state;
+    }
     const auto& state = rt.monitor.state();
     if (rt.monitor.revision() != published) {
       published = rt.monitor.revision();

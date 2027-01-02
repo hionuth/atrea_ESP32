@@ -69,6 +69,22 @@ All notable changes are recorded here. The format follows
   iPhone, Mac and Windows, home-screen app, remote access through a Tailscale subnet router,
   settings, updates, troubleshooting and factory reset.
 
+- **Control of the units (M4, ADR-0006):** admins set power and mode, hand power or mode back to
+  the unit's schedule or take manual control, reset the filter interval and acknowledge alarms,
+  from the unit page. Off until an admin enables "Allow control" in Settings (never by an import).
+  - Every request passes `WritePolicy`: the ADR-0006 allow-list, the power range for the unit's
+    fan control, only the modes its configuration offers, no-op suppression, one write per
+    register per 10 s and 500 per unit per day. The API checks first against the latest state;
+    the unit task checks again right before each write.
+  - Changes run as jobs in the unit task between polls, one transaction per 5 s slot: refresh,
+    write, set Temporary when the unit runs its schedule, read back until confirmed (90 s
+    deadline). `POST /api/units/{id}/power|mode|control-source|filter-reset|alarm-reset`,
+    `GET /api/jobs/{id}`.
+  - Audit log of the last 50 changes in NVS (`GET /api/audit`, Settings → Change log).
+  - Tests: policy tests, job tests against a fake RD5, a randomized test that no request
+    sequence writes outside the policy, and an end-to-end test against `rd5-sim`.
+- Firmware version 0.3.0.
+
 ### Fixed
 
 - Found in the first setup on the device: the "waiting for the button" response (202) was sent as

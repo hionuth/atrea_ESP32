@@ -390,7 +390,8 @@ void Api::configRoutes(const Request& req, Response& res) {
     json.beginObject().key("wifi").beginObject().key("ssid").string(current.wifiSsid.data());
     json.endObject();
     writeUnits(json, current.units);
-    json.key("timezone").string(current.timezone.data()).endObject();
+    json.key("timezone").string(current.timezone.data());
+    json.key("control_enabled").boolean(current.controlEnabled).endObject();
     finish(res, json);
     return;
   }
@@ -413,6 +414,11 @@ void Api::configRoutes(const Request& req, Response& res) {
   if (timezone && !timezone->empty()) {
     std::memcpy(tz.data(), timezone->data(), std::min(timezone->size(), tz.size() - 1));
   }
+  const cJSON* control = cJSON_GetObjectItemCaseSensitive(root, "control_enabled");
+  const bool controlValid = control == nullptr || cJSON_IsBool(control) != 0;
+  const std::optional<bool> controlEnabled = control != nullptr && controlValid
+                                                 ? std::optional<bool>(cJSON_IsTrue(control) != 0)
+                                                 : std::nullopt;
   cJSON_Delete(root);
   if (!timezone) {
     problem(res, 400, "Invalid settings",
@@ -420,13 +426,21 @@ void Api::configRoutes(const Request& req, Response& res) {
             "EET-2EEST,M3.5.0/3,M10.5.0/4");
     return;
   }
-  applySettings(parsed.config.units, tz.data(), res);
+  if (!controlValid) {
+    problem(res, 400, "Invalid settings", "control_enabled must be true or false");
+    return;
+  }
+  applySettings(parsed.config.units, tz.data(), res, controlEnabled);
 }
 
 void Api::applySettings(const std::array<SetupUnit, kSetupUnitCount>& units,
-                        std::string_view timezone, Response& res) {
+                        std::string_view timezone, Response& res,
+                        std::optional<bool> controlEnabled) {
   DeviceSettings next = settings_->current();
   next.units = units;
+  if (controlEnabled) {  // not given (or an import): keep the current setting
+    next.controlEnabled = *controlEnabled;
+  }
   if (!timezone.empty()) {  // not given: keep the current one
     next.timezone.fill('\0');
     std::memcpy(next.timezone.data(), timezone.data(),

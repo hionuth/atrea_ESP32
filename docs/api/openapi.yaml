@@ -20,7 +20,8 @@ info:
     * **Live updates:** `GET /api/ws` (WebSocket, session cookie) pushes `{"type":"snapshot",
       "units":[Unit, Unit]}` whenever a unit's state changes.
 
-    Monitoring only in this version: no route writes to the ventilation units.
+    Control (M4) is off until an admin enables "Allow control" (`PUT /api/config`); every write
+    passes the WritePolicy of ADR-0006.
 
     Any restart (settings, firmware update) ends all sessions: they are kept in RAM only.
   license:
@@ -37,6 +38,7 @@ tags:
   - name: settings
   - name: setup
   - name: diagnostics
+  - name: control
 
 paths:
   /api/auth/login:
@@ -137,6 +139,148 @@ paths:
       responses:
         "101": { description: Switching to the WebSocket protocol. }
         "401": { description: No valid session; the upgrade is refused. }
+
+  /api/units/{id}/power:
+    post:
+      tags: [control]
+      summary: Set the power (admin, M4)
+      parameters: [{ $ref: "#/components/parameters/Csrf" }, { $ref: "#/components/parameters/UnitId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [value]
+              properties:
+                value: { type: integer, minimum: 0, maximum: 65535, description: "Percent, or level 0-2 (see Unit.controls.power)" }
+      responses:
+        "200": { $ref: "#/components/responses/ControlAlreadySet" }
+        "202": { $ref: "#/components/responses/ControlQueued" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/units/{id}/mode:
+    post:
+      tags: [control]
+      summary: Set the mode (admin, M4)
+      parameters: [{ $ref: "#/components/parameters/Csrf" }, { $ref: "#/components/parameters/UnitId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [value]
+              properties:
+                value: { type: string, description: "One of Unit.controls.modes" }
+      responses:
+        "200": { $ref: "#/components/responses/ControlAlreadySet" }
+        "202": { $ref: "#/components/responses/ControlQueued" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/units/{id}/control-source:
+    post:
+      tags: [control]
+      summary: Take manual control or hand back to the unit's schedule (admin, M4)
+      parameters: [{ $ref: "#/components/parameters/Csrf" }, { $ref: "#/components/parameters/UnitId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [parameter, source]
+              properties:
+                parameter: { type: string, enum: [power, mode] }
+                source: { type: string, enum: [manual, schedule] }
+      responses:
+        "200": { $ref: "#/components/responses/ControlAlreadySet" }
+        "202": { $ref: "#/components/responses/ControlQueued" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/units/{id}/filter-reset:
+    post:
+      tags: [control]
+      summary: Reset the filter-change interval (admin, M4)
+      parameters: [{ $ref: "#/components/parameters/Csrf" }, { $ref: "#/components/parameters/UnitId" }]
+      responses:
+        "200": { $ref: "#/components/responses/ControlAlreadySet" }
+        "202": { $ref: "#/components/responses/ControlQueued" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/units/{id}/alarm-reset:
+    post:
+      tags: [control]
+      summary: Acknowledge resettable alarms (admin, M4)
+      parameters: [{ $ref: "#/components/parameters/Csrf" }, { $ref: "#/components/parameters/UnitId" }]
+      responses:
+        "200": { $ref: "#/components/responses/ControlAlreadySet" }
+        "202": { $ref: "#/components/responses/ControlQueued" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/jobs/{id}:
+    get:
+      tags: [control]
+      summary: A control job's progress
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: The job.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/audit:
+    get:
+      tags: [control]
+      summary: The newest control actions (admin)
+      responses:
+        "200":
+          description: Newest first, at most 32.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [entries]
+                properties:
+                  entries:
+                    type: array
+                    items: { $ref: "#/components/schemas/AuditEntry" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/Unavailable" }
 
   /api/health:
     get:
@@ -299,6 +443,7 @@ paths:
               properties:
                 units: { $ref: "#/components/schemas/UnitAddresses" }
                 timezone: { $ref: "#/components/schemas/Timezone" }
+                control_enabled: { type: boolean, description: Not given keeps the current value. }
       responses:
         "202":
           description: Stored; restarting.
@@ -655,6 +800,11 @@ components:
       name: sid
 
   parameters:
+    UnitId:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1, maximum: 2 }
     Csrf:
       name: X-Requested-With
       in: header
@@ -667,6 +817,26 @@ components:
       schema: { $ref: "#/components/schemas/Username" }
 
   responses:
+    ControlQueued:
+      description: Checked against the latest state and queued; follow it at /api/jobs/{job_id}.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [job_id]
+            properties:
+              job_id: { type: integer }
+    ControlAlreadySet:
+      description: The value is already in effect; nothing is written.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [job_id, state, reason]
+            properties:
+              job_id: { type: "null" }
+              state: { type: string, const: succeeded }
+              reason: { type: string }
     BadRequest:
       description: Invalid request; `detail` says why.
       content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
@@ -758,7 +928,7 @@ components:
 
     DeviceSettings:
       type: object
-      required: [wifi, units, timezone]
+      required: [wifi, units, timezone, control_enabled]
       properties:
         wifi:
           type: object
@@ -767,6 +937,7 @@ components:
             ssid: { type: string }
         units: { $ref: "#/components/schemas/UnitAddresses" }
         timezone: { $ref: "#/components/schemas/Timezone" }
+        control_enabled: { type: boolean, description: '"Allow control" (M4); off by default' }
 
     ConfigExport:
       type: object
@@ -777,6 +948,32 @@ components:
         firmware: { type: string, description: Firmware that wrote the file (informational). }
         units: { $ref: "#/components/schemas/UnitAddresses" }
         timezone: { $ref: "#/components/schemas/Timezone" }
+
+    Job:
+      type: object
+      required: [id, state, action, value, previous, reason, user]
+      properties:
+        id: { type: integer }
+        state: { type: string, enum: [running, succeeded, failed, rejected] }
+        action: { type: string, enum: [power, mode, control-source, filter-reset, alarm-reset] }
+        value: { type: integer }
+        previous: { type: integer, description: The value before the change. }
+        reason: { type: string, description: Why it failed or was rejected (empty on success). }
+        user: { type: string }
+
+    AuditEntry:
+      type: object
+      required: [time, uptime_s, user, unit, action, value, previous, result]
+      properties:
+        time: { type: [integer, "null"], description: Unix time; null if the clock wasn't synced. }
+        uptime_s: { type: integer }
+        user: { type: string }
+        unit: { type: integer }
+        action: { type: string, enum: [power, mode, control-source, filter-reset, alarm-reset] }
+        parameter: { type: string, enum: [power, mode] }
+        value: { type: integer }
+        previous: { type: integer }
+        result: { type: string, enum: [succeeded, failed, rejected] }
 
     Diagnostics:
       type: object
@@ -835,7 +1032,7 @@ components:
     Unit:
       type: object
       required: [id, name, enabled, online, last_error, age_s, stale, control, sensors, season,
-                 airflow, outputs, config, alarms, clock]
+                 airflow, outputs, config, controls, alarms, clock]
       properties:
         id: { type: integer, minimum: 1, maximum: 2 }
         name: { type: string }
@@ -910,6 +1107,28 @@ components:
             bypass_fitted: { type: boolean }
             circulation_damper: { type: boolean }
             filter_period_days: { type: integer }
+        controls:
+          type: [object, "null"]
+          description: What an admin may change now (M4); null until the configuration is read.
+          required: [enabled, power, modes]
+          properties:
+            enabled: { type: boolean, description: The "Allow control" setting. }
+            power:
+              description: null when power is set by the unit's external inputs.
+              oneOf:
+                - type: "null"
+                - type: object
+                  required: [kind, min, max]
+                  properties:
+                    kind: { const: percent }
+                    min: { type: integer, description: Smallest value above 0 (off). }
+                    max: { type: integer }
+                - type: object
+                  required: [kind, max]
+                  properties:
+                    kind: { const: levels }
+                    max: { type: integer, description: "Levels 0 (off) to max" }
+            modes: { type: array, items: { type: string } }
         alarms:
           type: array
           items:

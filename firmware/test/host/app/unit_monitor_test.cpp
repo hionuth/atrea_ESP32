@@ -10,7 +10,7 @@ namespace atrea::app {
 namespace {
 
 // Answers every read with zeros of the right size, unless a failure is queued.
-class FakeReader final : public ModbusReader {
+class FakeReader final : public ModbusClient {
  public:
   modbus::Response read(modbus::FunctionCode function, uint16_t address, uint16_t count) override {
     calls.push_back({function, address, count});
@@ -29,6 +29,16 @@ class FakeReader final : public ModbusReader {
     }
     return r;
   }
+
+  modbus::Response writeSingleRegister(uint16_t /*address*/, uint16_t /*value*/) override {
+    ++writes;
+    return {};
+  }
+  modbus::Response writeSingleCoil(uint16_t /*address*/, bool /*value*/) override {
+    ++writes;
+    return {};
+  }
+  int writes = 0;
 
   struct Call {
     modbus::FunctionCode function;

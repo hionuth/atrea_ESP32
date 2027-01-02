@@ -19,6 +19,7 @@ WEB_CLIENT = ROOT / "web" / "src" / "api.ts"
 # Literal "/api/..." strings in C++ that are prefixes for matching, not routes.
 PREFIXES = {
     "/api/units/",
+    "/api/jobs/",
     "/api/users/",
     "/api/setup/",
     "/api/tls/",
@@ -67,11 +68,31 @@ def test_every_firmware_route_is_documented(spec: dict) -> None:
     assert not missing, f"routes in the firmware but not in openapi.yaml: {missing}"
 
 
+def firmware_literals() -> set[str]:
+    literals: set[str] = set()
+    for source in (f for d in FIRMWARE for f in d.glob("*.cpp")):
+        literals.update(re.findall(r'"([^"\\]*)"', source.read_text(encoding="utf-8")))
+    return literals
+
+
 def test_every_documented_path_exists_in_the_firmware(spec: dict) -> None:
     routes = firmware_routes()
-    templated = {"/api/units/{id}", "/api/users/{username}", "/api/users/{username}/password"}
-    unknown = sorted(p for p in spec["paths"] if p not in routes and p not in templated)
-    assert not unknown, f"paths in openapi.yaml the firmware doesn't serve: {unknown}"
+    literals = firmware_literals()
+    unknown = []
+    for path in spec["paths"]:
+        if "{" not in path:
+            if path not in routes:
+                unknown.append(path)
+            continue
+        # Templated: the firmware matches a prefix, then the segments after the placeholder
+        # (e.g. /api/units/{id}/power -> "/api/units/" and "power").
+        prefix, _, rest = path.partition("{")
+        tail = rest.partition("}")[2].strip("/")
+        prefix_known = prefix in literals or prefix in routes
+        tail_known = not tail or tail in literals or f"/{tail}" in literals
+        if not (prefix_known and tail_known):
+            unknown.append(path)
+    assert not unknown, f"paths in openapi.yaml the firmware doesn't serve: {sorted(unknown)}"
 
 
 def test_the_app_only_calls_documented_routes(spec: dict) -> None:

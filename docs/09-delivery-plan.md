@@ -106,7 +106,7 @@ Acceptance:
 - [ ] **72 h soak test** on the real units: no reset, free heap stable (no downward trend),
       poll success > 99 %. Recovers by itself from unplugging a unit's network cable and from a Wi-Fi reboot.
 - [x] Viewer/admin authorisation matrix test passes (`SettingsTest.RoleMatrix`).
-- [ ] The ESP32 issues no Modbus write function codes at all in this release (checked by a test
+- [x] The ESP32 issues no Modbus write function codes at all in this release (checked by a test
       against the simulator, which logs and fails on any write).
 
 ## M3 — Operations and hardening, release v1.0 (M) → **Phase 1 complete** — *in progress*
@@ -116,7 +116,7 @@ Deliverables:
 - Signed OTA upload with rollback and self-test. Local signing procedure documented. **Done**
   ([ADR-0012](adr/0012-signed-ota-without-secure-boot.md)).
 - Diagnostics: health endpoint, log buffer, core dump download. **Done** (diagnostics page). The
-  audit log moves to M4, where the first control actions arrive.
+  audit log came with M4.
 - Config export and import. Factory reset. **Done** (Settings → Backup; factory reset with the
   button since M2).
 - `tools/local-ca` and the user guide (`docs/user-guide.md`): install, setup, phone
@@ -133,7 +133,7 @@ Acceptance:
       Wrong-project images: host tests.)
 - [ ] Security checklist passed. TLS scan shows no weak protocols or ciphers.
 
-## M4 — Power control, release v1.1 (M) → **Phase 2 complete**
+## M4 — Power control, release v1.1 (M) → **Phase 2 complete** — *done on the simulator; real-unit check pending*
 
 Deliverables:
 
@@ -147,8 +147,9 @@ Deliverables:
 
 Acceptance:
 
-- [ ] Covers F2.1–F2.6.
-- [ ] Property-based tests: no sequence of API calls can produce a write outside the allow-list or range.
+- [x] Covers F2.1–F2.6 (power, mode, read-back, audit log, filter reset, alarm reset).
+- [x] Property-based tests: no sequence of API calls can produce a write outside the allow-list or
+      range (`ControlJob.NoSequenceOfRequestsWritesOutsideThePolicy`).
 - [ ] On the real units: a power change shows in the Atrea web UI and on the CP-Touch, and the
       read-back confirms it, in both Manual and Schedule source states.
 

@@ -13,6 +13,8 @@
 
 #include "atrea/crypto/x509.hpp"
 #include "atrea/model/unit_state.hpp"
+#include "atrea/policy/audit_log.hpp"
+#include "atrea/policy/control_job.hpp"
 #include "atrea/webapi/auth.hpp"
 #include "atrea/webapi/json.hpp"
 #include "atrea/webapi/setup.hpp"
@@ -46,6 +48,7 @@ struct UnitView {
   uint8_t id = 0;  // 1-based
   const char* name = "";
   bool enabled = false;
+  bool controlEnabled = false;  // the admin's "Allow control" setting (M4)
   model::UnitState state;
   uint32_t nowMs = 0;  // same clock as state.link.lastOkMs
 };
@@ -106,6 +109,7 @@ struct DeviceSettings {
   std::array<char, 33> wifiSsid{};  // read-only here: Wi-Fi changes go through setup
   std::array<SetupUnit, kSetupUnitCount> units{};
   std::array<char, 48> timezone{};  // POSIX TZ
+  bool controlEnabled = false;      // "Allow control": writes to the units (M4), off by default
 };
 
 /// Platform side of the settings page (ESP32: NVS, restart). Called from the request task only.
@@ -183,6 +187,26 @@ class TlsHandler {
   [[nodiscard]] virtual bool restoreSelfSigned() = 0;
 };
 
+/// Platform side of unit control (M4): queues jobs for the unit tasks and keeps the audit log.
+class ControlHandler {
+ public:
+  ControlHandler() = default;
+  virtual ~ControlHandler() = default;
+  ControlHandler(const ControlHandler&) = delete;
+  ControlHandler& operator=(const ControlHandler&) = delete;
+  ControlHandler(ControlHandler&&) = delete;
+  ControlHandler& operator=(ControlHandler&&) = delete;
+
+  enum class Submit : uint8_t { kQueued, kBusy };
+  /// Hands a request (already checked against the latest state) to the unit's task.
+  virtual Submit submit(std::size_t unitIndex, const policy::ControlRequest& request,
+                        std::string_view user, uint32_t& jobId) = 0;
+  /// A job's status while it is the unit's latest one.
+  [[nodiscard]] virtual std::optional<policy::JobStatus> job(uint32_t id) = 0;
+  /// Newest audit entries first; returns how many were written.
+  virtual std::size_t audit(policy::AuditEntry* out, std::size_t max) = 0;
+};
+
 inline constexpr std::string_view kSessionCookie = "sid";
 inline constexpr std::string_view kCsrfHeaderValue = "atrea-ui";
 inline constexpr std::size_t kMaxBodySize = 8192;
@@ -212,6 +236,8 @@ class Api {
   void setDiagnostics(DiagnosticsHandler* handler) { diagnostics_ = handler; }
   /// Enables the certificate routes. Without a handler they answer 503.
   void setTls(TlsHandler* handler) { tls_ = handler; }
+  /// Enables the control routes (M4). Without a handler they answer 503.
+  void setControl(ControlHandler* handler) { control_ = handler; }
 
   /// Leaves setup mode (the Wi-Fi fallback closes when the home network connects).
   void disableSetup() { setup_.store(nullptr); }
@@ -254,9 +280,15 @@ class Api {
   void exportConfig(Response& res);
   void importConfig(const Request& req, Response& res);
   void applySettings(const std::array<SetupUnit, kSetupUnitCount>& units, std::string_view timezone,
-                     Response& res);
+                     Response& res, std::optional<bool> controlEnabled = std::nullopt);
   void diagRoutes(const Request& req, std::string_view path, Response& res);
   void tlsRoutes(const Request& req, std::string_view path, Response& res);
+  bool controlRoute(const Request& req, std::string_view path, const SessionInfo& session,
+                    Response& res);
+  void submitControl(std::size_t unitIndex, const policy::ControlRequest& request,
+                     const SessionInfo& session, Response& res);
+  void jobRoute(std::string_view path, Response& res);
+  void auditRoute(Response& res);
   /// Applies `change` to a copy of the accounts and keeps it only if it could be stored.
   template <typename Change>
   UserStore::Result commitUsers(Change change, Response& res);
@@ -271,6 +303,7 @@ class Api {
   SettingsHandler* settings_ = nullptr;
   DiagnosticsHandler* diagnostics_ = nullptr;
   TlsHandler* tls_ = nullptr;
+  ControlHandler* control_ = nullptr;
 };
 
 /// HTTP status line ("202 Accepted") for every status the API returns; nullptr for any other, so

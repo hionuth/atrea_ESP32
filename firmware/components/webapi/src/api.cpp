@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "api_internal.hpp"
+#include "atrea/policy/write_policy.hpp"
 #include "atrea/rd5/alarms.hpp"
 #include "cJSON.h"
 
@@ -72,6 +73,42 @@ std::optional<std::size_t> unitIndexFromPath(std::string_view path) {
     return std::nullopt;
   }
   return static_cast<std::size_t>(c - '1');
+}
+
+// What an admin may ask of this unit right now (M4): the power range for its fan control and
+// the modes its configuration offers. null until the configuration has been read.
+void writeControls(JsonWriter& json, const UnitView& u) {
+  const auto& s = u.state;
+  json.key("controls");
+  const bool configKnown = s.hasData(poll::BatchId::kConfig) &&
+                           s.hasData(poll::BatchId::kCoilConfig) &&
+                           s.hasData(poll::BatchId::kCirculationDamper);
+  if (!configKnown) {
+    json.null();
+    return;
+  }
+  json.beginObject().key("enabled").boolean(u.controlEnabled).key("power");
+  const policy::PowerRange range = policy::powerRange(s.config.fanControl);
+  switch (range.kind) {
+    case policy::PowerRange::Kind::kPercent:
+      json.beginObject().key("kind").string("percent").key("min").number(range.min);
+      json.key("max").number(range.max).endObject();
+      break;
+    case policy::PowerRange::Kind::kLevels:
+      json.beginObject().key("kind").string("levels").key("max").number(range.max).endObject();
+      break;
+    case policy::PowerRange::Kind::kReadOnly:
+      json.null();
+      break;
+  }
+  json.key("modes").beginArray();
+  for (uint16_t m = 0; m <= 7; ++m) {
+    const auto mode = rd5::toMode(m);
+    if (mode && policy::modeAvailable(*mode, s)) {
+      json.string(rd5::toString(*mode));
+    }
+  }
+  json.endArray().endObject();
 }
 
 }  // namespace
@@ -250,6 +287,7 @@ void writeUnit(JsonWriter& json, const UnitView& u) {
   json.key("filter_period_days").number(s.config.filterPeriodDays);
   json.endObject();
 
+  writeControls(json, u);
   json.key("alarms").beginArray();
   for (std::size_t i = 0; i < model::kAlarmSlots; ++i) {
     if (!s.alarms.test(i)) {
@@ -411,6 +449,9 @@ void Api::handle(const Request& req, Response& res) {
     return;
   }
   if (settingsRoute(req, path, *session, res)) {
+    return;
+  }
+  if (controlRoute(req, path, *session, res)) {
     return;
   }
   if (req.method != Method::kGet) {

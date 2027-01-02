@@ -19,7 +19,7 @@ struct ClientOptions {
   uint8_t unitId = 1;
 };
 
-class ModbusTcpClient final : public app::ModbusReader {
+class ModbusTcpClient final : public app::ModbusClient {
  public:
   ModbusTcpClient(const char* host, uint16_t port, ClientOptions options = {});
   ~ModbusTcpClient() override;
@@ -39,8 +39,8 @@ class ModbusTcpClient final : public app::ModbusReader {
   void setTarget(const char* host, uint16_t port);
 
   // Writes are only called by the write policy (ADR-0006, enforced by a Semgrep rule).
-  [[nodiscard]] modbus::Response writeSingleRegister(uint16_t address, uint16_t value);
-  [[nodiscard]] modbus::Response writeSingleCoil(uint16_t address, bool value);
+  [[nodiscard]] modbus::Response writeSingleRegister(uint16_t address, uint16_t value) override;
+  [[nodiscard]] modbus::Response writeSingleCoil(uint16_t address, bool value) override;
 
  private:
   [[nodiscard]] modbus::Response transact(const modbus::Expectation& request,

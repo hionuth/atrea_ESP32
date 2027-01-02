@@ -102,6 +102,56 @@ TEST_F(SimIntegration, ServiceRegisterWriteIsRefusedByTheSimulator) {
   EXPECT_TRUE(client.connected());
 }
 
+// M4 end to end: the real client, monitor and control job against the simulated unit on its
+// weekly programme. The change becomes Temporary and is confirmed by reading it back; handing
+// power back to the schedule works; the batch-spacing rule holds throughout (CI checks the log).
+TEST_F(SimIntegration, ControlJobsChangeTheUnitAndConfirmIt) {
+  transport::ModbusTcpClient client("127.0.0.1", envPort());
+  app::UnitMonitor monitor(client, envSpacing());
+  monitor.setControlEnabled(true);
+  monitor.start(steadyMs());
+  const auto& state = monitor.state();
+  auto ready = [&state] {
+    return state.hasData(poll::BatchId::kConfig) && state.hasData(poll::BatchId::kCoilConfig) &&
+           state.hasData(poll::BatchId::kCirculationDamper) &&
+           state.hasData(poll::BatchId::kControl);
+  };
+  auto runUntilFinished = [&monitor](uint32_t id, const policy::ControlRequest& r) {
+    EXPECT_TRUE(monitor.submit(id, r, "ci", steadyMs()));
+    const uint32_t deadline = steadyMs() + policy::kJobDeadlineMs + 5000U;
+    while (!monitor.job().finished() && static_cast<int32_t>(deadline - steadyMs()) > 0) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(monitor.step(steadyMs())));
+    }
+    return monitor.job();
+  };
+  const uint32_t deadline = steadyMs() + 30U * envSpacing() + 5000U;
+  while (!ready() && static_cast<int32_t>(deadline - steadyMs()) > 0) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(monitor.step(steadyMs())));
+  }
+  ASSERT_TRUE(ready());
+  // Give the power back to the schedule first, in case an earlier run left it elsewhere.
+  if (state.control.sources[0] != rd5::ControlSource::kSchedule) {
+    runUntilFinished(1, {policy::Action::kSetSource, 1, policy::Parameter::kPower});
+  }
+  ASSERT_EQ(state.control.sources[0], rd5::ControlSource::kSchedule);
+
+  const uint16_t target = state.control.power == 60 ? 70 : 60;
+  auto job = runUntilFinished(2, {policy::Action::kSetPower, target, policy::Parameter::kPower});
+  EXPECT_EQ(job.state, policy::JobState::kSucceeded) << job.reason;
+  EXPECT_EQ(state.control.power, target);
+  EXPECT_EQ(state.control.sources[0], rd5::ControlSource::kTemporary);
+
+  job = runUntilFinished(3, {policy::Action::kSetSource, 1, policy::Parameter::kPower});
+  EXPECT_EQ(job.state, policy::JobState::kSucceeded) << job.reason;
+  EXPECT_EQ(state.control.sources[0], rd5::ControlSource::kSchedule);
+
+  job = runUntilFinished(4, {policy::Action::kResetFilter, 0, policy::Parameter::kPower});
+  EXPECT_EQ(job.state, policy::JobState::kSucceeded) << job.reason;
+
+  job = runUntilFinished(5, {policy::Action::kSetPower, 5, policy::Parameter::kPower});
+  EXPECT_EQ(job.state, policy::JobState::kRejected);  // below the 12 % minimum: never sent
+}
+
 TEST_F(SimIntegration, UnreachablePortReportsDisconnected) {
   transport::ModbusTcpClient client("127.0.0.1", 1, {500, 500, 1});
   const auto response = client.read(modbus::FunctionCode::kReadHoldingRegisters, 10700, 8);

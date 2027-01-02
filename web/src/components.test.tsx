@@ -6,7 +6,8 @@ import { parseRoute } from "./app";
 import { Dashboard } from "./components/Dashboard";
 import { Diagnostics } from "./components/Diagnostics";
 import { Login } from "./components/Login";
-import { precheckImage, Settings } from "./components/Settings";
+import { describeJob, sourceChoice } from "./components/Controls";
+import { describeAudit, precheckImage, Settings } from "./components/Settings";
 import { Setup } from "./components/Setup";
 import { UnitCard } from "./components/UnitCard";
 import { UnitDetail } from "./components/UnitDetail";
@@ -70,7 +71,52 @@ describe("settings page", () => {
     expect(html).toContain("Time zone (POSIX TZ)");
     expect(html).toContain("Export settings");
     expect(html).toContain("<h2>Certificate</h2>");
+    expect(html).toContain("Allow control of the units");
+    expect(html).toContain("<h2>Change log</h2>");
     expect(html).toContain('href="#/diagnostics"');
+  });
+});
+
+describe("unit control", () => {
+  const admin = { username: "owner", role: "admin" as const };
+
+  it("is offered to admins only, within what the unit allows", () => {
+    const unit = makeUnit();
+    const html = render(<UnitDetail unit={unit} me={admin} />);
+    expect(html).toContain("<h2>Control</h2>");
+    expect(html).toContain('max="100"');
+    expect(html).toContain('aria-pressed="true"'); // the fixture runs on its schedule: Schedule lit
+    expect(html).toContain(">Manual</button>");
+    expect(html).not.toContain("circulation");
+    expect(render(<UnitDetail unit={unit} me={{ username: "guest", role: "viewer" }} />)).not.toContain("Set power");
+  });
+
+  it("explains when control is off or not possible yet", () => {
+    const off = makeUnit({ controls: { enabled: false, power: null, modes: [] } });
+    expect(render(<UnitDetail unit={off} me={admin} />)).toContain("Control is switched off");
+    expect(render(<UnitDetail unit={makeUnit({ controls: null })} me={admin} />)).toContain("configuration has been read");
+    const pressure = makeUnit({ controls: { enabled: true, power: { kind: "levels", max: 2 }, modes: ["off"] } });
+    expect(render(<UnitDetail unit={pressure} me={admin} />)).toContain("High (day)");
+  });
+
+  it("lights Schedule or Manual and explains a temporary change", () => {
+    expect(sourceChoice("manual").selected).toBe("manual");
+    expect(sourceChoice("schedule").selected).toBe("schedule");
+    const temporary = sourceChoice("temporary");
+    expect(temporary.selected).toBe("schedule");
+    expect(temporary.note).toContain("Tap Schedule to return now");
+  });
+
+  it("describes jobs and audit entries", () => {
+    const job = { id: 1, state: "failed" as const, action: "power", value: 60, previous: 35, reason: "the unit didn't answer", user: "owner" };
+    expect(describeJob(job)).toBe("Failed: the unit didn't answer.");
+    expect(describeJob({ ...job, state: "succeeded", reason: "" })).toContain("confirmed");
+    const entry = { time: null, uptime_s: 60, user: "owner", unit: 1, action: "power", value: 60, previous: 35, result: "succeeded" as const };
+    expect(describeAudit(entry)).toBe("power 35 → 60");
+    expect(describeAudit({ ...entry, action: "mode", value: 0, previous: 2 })).toBe("mode ventilation → off");
+    expect(describeAudit({ ...entry, action: "control-source", parameter: "power", value: 1, previous: 0 })).toBe(
+      "power source manual → schedule",
+    );
   });
 });
 

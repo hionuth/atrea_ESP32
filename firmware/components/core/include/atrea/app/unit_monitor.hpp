@@ -8,6 +8,7 @@
 
 #include "atrea/app/modbus_client.hpp"
 #include "atrea/model/unit_state.hpp"
+#include "atrea/policy/control_job.hpp"
 #include "atrea/poll/planner.hpp"
 
 namespace atrea::app {
@@ -17,14 +18,25 @@ class UnitMonitor {
   static constexpr uint32_t kMinBackoffMs = 1000;
   static constexpr uint32_t kMaxBackoffMs = 60000;
 
-  explicit UnitMonitor(ModbusReader& reader,
+  explicit UnitMonitor(ModbusClient& client,
                        uint32_t spacingMs = poll::PollPlanner::kDefaultSpacingMs);
 
   /// Starts polling from scratch (call once at start-up).
   void start(uint32_t nowMs);
 
-  /// Runs at most one batch. Returns how long to wait before calling again (ms).
+  /// Runs at most one Modbus transaction: a control job step if one is waiting, otherwise a
+  /// poll batch. Returns how long to wait before calling again (ms).
   uint32_t step(uint32_t nowMs);
+
+  /// Starts a control job (M4); false while another one runs. The job takes poll slots, so it
+  /// keeps the batch-spacing rule.
+  bool submit(uint32_t id, const policy::ControlRequest& request, const char* user,
+              uint32_t nowMs) {
+    return job_.start(id, request, user, nowMs);
+  }
+  [[nodiscard]] const policy::JobStatus& job() const { return job_.status(); }
+  /// The admin's "Allow control" setting; checked before every write.
+  void setControlEnabled(bool enabled) { controlEnabled_ = enabled; }
 
   [[nodiscard]] const model::UnitState& state() const { return state_; }
 
@@ -35,13 +47,16 @@ class UnitMonitor {
   [[nodiscard]] static uint32_t backoffMs(uint16_t failures);
 
  private:
-  ModbusReader* reader_;
+  ModbusClient* client_;
   poll::PollPlanner planner_;
   model::UnitState state_;
   uint32_t revision_ = 0;
   uint32_t retryAtMs_ = 0;
   bool waitingToRetry_ = false;
   bool needsReset_ = true;
+  policy::ControlJob job_;
+  policy::WriteBudget budget_;
+  bool controlEnabled_ = false;
 };
 
 }  // namespace atrea::app
