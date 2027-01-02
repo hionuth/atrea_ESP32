@@ -4,6 +4,21 @@ The work is split into milestones that each end in something usable and tested. 
 (monitoring) gets to a fully operated release **before** any write to the units exists.
 Sizes are relative effort (S ≈ 1–2 days, M ≈ 3–5 days, L ≈ 1–2 weeks of focused work).
 
+## Status at a glance (2027-01-02)
+
+| Milestone | State | What's left |
+|-----------|-------|-------------|
+| M0 Foundations | Done (PR #1) | The deliberate-failure PR for the checks |
+| M1 Discovery | Simulator and ATOM Lite bring-up done | Read-only probe of both units, waiting for Modbus TCP to be enabled |
+| M2 Monitoring | Done on the simulator (PRs #3–#10) | 72 h soak test on the real units |
+| M3 Operations | OTA, diagnostics, backup, local CA, user guide done (PRs #11–#13) | Security checklist, TLS scan, L2 decision (parked) |
+| M4 Power control | Done on the simulator (PR #14) | Check on the real units |
+| M5 Mode B1 | Done on the simulator (PR #15) | Check on a real unit |
+| M6 Mode A | Done on the simulator (PR #16) | 7-day run on the real units |
+| S2 / M7 | Deferred | — |
+
+Everything that is left apart from M0 and M3 needs the real units.
+
 ## Roadmap
 
 ```mermaid
@@ -22,17 +37,17 @@ flowchart LR
 
 | When | Task |
 |------|------|
-| Before M1 | Enable **3.15.1 Modbus TCP = YES** on both units (RD5 web UI, service settings) |
-| Before M1 | DHCP reservations for both units and, later, the ESP32. Send me the two unit IPs |
+| Before M1 | Enable **3.15.1 Modbus TCP = YES** on both units (RD5 web UI, service settings). **Pending**: needs an installer |
+| Before M1 | DHCP reservations for both units and, later, the ESP32. Send me the two unit IPs (**done**: addresses known, kept out of the repository) |
 | Before M1 | Note the RD5 firmware version of each unit (web UI) |
 | M1 | Run the read-only probe script from your laptop against each unit (it reads, never writes) |
-| M3 | Decide on the certificate option (local CA recommended) and install it on your phone |
+| M3 | Decide on the certificate option (local CA recommended) and install it on your phone (**decided**: local CA, [ADR-0013](adr/0013-local-ca-for-the-https-certificate.md)) |
 | M3 | Optional: router firewall or VLAN rule limiting TCP 502 to the ESP32 ([07](07-security.md#residual-risk-modbus-itself)) |
 | Later (spike S2) | Record a browser HAR while editing one schedule interval in the RD5 web UI |
 
 ---
 
-## M0 — Foundations (S–M) — *in review*
+## M0 — Foundations (S–M) — *done*
 
 **Goal:** an empty but fully wired repository. Every later change lands through a green pipeline.
 
@@ -49,10 +64,12 @@ Deliverables:
 Acceptance:
 
 - [ ] A PR with a deliberate format violation, a planted fake secret, and a known-vulnerable npm
-      package each fails the matching check (then reverted).
-- [ ] The firmware skeleton builds in CI and the artefact is downloadable.
+      package each fails the matching check (then reverted). Not run yet; the checks have since
+      caught real findings in every milestone.
+- [x] The firmware skeleton builds in CI and the artefact is downloadable (`firmware-<sha>`).
+- [x] Branch protection on `main`: PRs and the required status checks.
 
-## M1 — Discovery and hardware bring-up (M)
+## M1 — Discovery and hardware bring-up (M) — *bring-up done; unit probe waiting for Modbus TCP*
 
 **Goal:** remove the biggest unknowns before building on them.
 
@@ -77,9 +94,10 @@ Deliverables:
 Acceptance:
 
 - [ ] Probe report for both units committed, and the register doc updated.
-- [ ] ATOM Lite connects to Wi-Fi and shows LED states. Chip revision recorded.
+- [x] ATOM Lite connects to Wi-Fi and shows LED states. Chip revision recorded (ESP32-PICO-D4
+      v1.1, [device-bringup.md](research/device-bringup.md)).
 
-## M2 — Monitoring MVP, release v0.1 (L) — *in progress*
+## M2 — Monitoring MVP, release v0.1 (L) — *done on the simulator; soak test on the real units pending*
 
 **Goal:** both units visible live on the phone, behind sign-in.
 
@@ -102,14 +120,15 @@ Deliverables:
 
 Acceptance:
 
-- [ ] Covers F1.1–F1.7 and F4.1–F4.2.
+- [x] Covers F1.1–F1.7 and F4.1–F4.2 (against the simulator; F1.3–F1.5 to be confirmed by the
+      unit probe).
 - [ ] **72 h soak test** on the real units: no reset, free heap stable (no downward trend),
       poll success > 99 %. Recovers by itself from unplugging a unit's network cable and from a Wi-Fi reboot.
 - [x] Viewer/admin authorisation matrix test passes (`SettingsTest.RoleMatrix`).
 - [x] The ESP32 issues no Modbus write function codes at all in this release (checked by a test
       against the simulator, which logs and fails on any write).
 
-## M3 — Operations and hardening, release v1.0 (M) → **Phase 1 complete** — *in progress*
+## M3 — Operations and hardening, release v1.0 (M) → **Phase 1 complete** — *features done; security checklist and L2 decision parked*
 
 Deliverables:
 
@@ -123,7 +142,8 @@ Deliverables:
   certificate, Tailscale access, troubleshooting. **Done**
   ([ADR-0013](adr/0013-local-ca-for-the-https-certificate.md)).
 - Security test checklist from [07-security.md](07-security.md#security-testing-before-each-release) run and recorded.
-- **Decision point:** hardening level L2 (Secure Boot V2 and flash encryption) based on the chip
+  **Parked** by the owner until the features are done.
+- **Decision point** (parked with the checklist): hardening level L2 (Secure Boot V2 and flash encryption) based on the chip
   revision. Recorded in an ADR.
 
 Acceptance:
@@ -157,8 +177,8 @@ Acceptance:
 
 Deliverables:
 
-- `schedule.mode` setting, with B as the default. **Done** (`schedule_mode`; only `unit` is
-  accepted until M6).
+- `schedule.mode` setting, with B as the default. **Done** (`schedule_mode`: `unit`, and
+  `controller` since M6).
 - Mode B1: show control source and value in effect, temporary override with optional ESP32-tracked
   expiry, "resume schedule", link to the unit's web UI for editing
   ([05-scheduling.md](05-scheduling.md#b1-available-from-phase-3)).
