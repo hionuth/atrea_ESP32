@@ -75,6 +75,7 @@ export function Diagnostics({ me }: { me: Me }) {
             <Row label="Free memory" value={`${kib(diag.free_heap)} (lowest ${kib(diag.min_free_heap)})`} />
             <Row label="Largest free block" value={kib(diag.largest_free_block)} />
             <Row label="Tasks" value={String(diag.tasks)} />
+            <Row label="IP address" value={diag.ip ?? "not connected"} />
             <Row label="Wi-Fi signal" value={`${diag.rssi} dBm`} />
             <Row label="Clock" value={diag.time_synced ? "synchronised" : "not synchronised yet"} />
           </dl>

@@ -89,8 +89,10 @@ add_executable(webapi_tests
     webapi/settings_test.cpp
     webapi/setup_test.cpp
     webapi/webui_test.cpp
+    webapi/x509_test.cpp
 )
-target_link_libraries(webapi_tests PRIVATE atrea_webapi atrea_crypto atrea_webui cjson GTest::gtest_main)
+target_link_libraries(webapi_tests PRIVATE atrea_webapi atrea_crypto atrea_webui cjson
+                      MbedTLS::mbedx509 MbedTLS::mbedcrypto GTest::gtest_main)
 target_compile_options(webapi_tests PRIVATE -Wall -Wextra -Werror)
 gtest_discover_tests(webapi_tests)
 

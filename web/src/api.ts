@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Thin client for the device's REST API. Same-origin only; the session cookie is HttpOnly.
 import type {
+  CertificateInfo,
   DeviceConfig,
   Diagnostics,
   Health,
@@ -122,6 +123,8 @@ export const api = {
     return res.text();
   },
   eraseCrash: () => request<undefined>("DELETE", "/api/diag/coredump"),
+  certificate: () => request<CertificateInfo>("GET", "/api/tls"),
+  restoreSelfSigned: () => request<{ restart_in_s: number }>("DELETE", "/api/tls/certificate"),
 };
 
 /** Offers `text` as a file download (no server round trip; CSP-safe blob URL). */

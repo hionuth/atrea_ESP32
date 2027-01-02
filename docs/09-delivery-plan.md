@@ -120,7 +120,8 @@ Deliverables:
 - Config export and import. Factory reset. **Done** (Settings → Backup; factory reset with the
   button since M2).
 - `tools/local-ca` and the user guide (`docs/user-guide.md`): install, setup, phone
-  certificate, Tailscale access, troubleshooting.
+  certificate, Tailscale access, troubleshooting. **Done**
+  ([ADR-0013](adr/0013-local-ca-for-the-https-certificate.md)).
 - Security test checklist from [07-security.md](07-security.md#security-testing-before-each-release) run and recorded.
 - **Decision point:** hardening level L2 (Secure Boot V2 and flash encryption) based on the chip
   revision. Recorded in an ADR.

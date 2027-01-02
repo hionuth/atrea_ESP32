@@ -16,9 +16,10 @@
 
 - **HTTPS only** on port 443, served by `esp_https_server`. Port 80 only redirects to HTTPS.
 - **WebSocket** at `/api/ws` over the same TLS connection, for live state deltas.
-- Certificate: generated on the device at first setup (ECDSA P-256, SAN = `atrea.local` and the
-  device's IP) or uploaded by the admin. See [07-security.md](07-security.md#transport-security)
-  for how the phone comes to trust it.
+- Certificate: the key is generated on the device at first boot (ECDSA P-256) with a self-signed
+  certificate for `atrea.local`. `tools/local-ca` replaces it with one from the owner's local CA,
+  naming `atrea.local` and the device's IP ([ADR-0013](adr/0013-local-ca-for-the-https-certificate.md)).
+  See [07-security.md](07-security.md#transport-security) for how the phone comes to trust it.
 - At most **3 open sockets** on the HTTPS server, with least-recently-used purging. mbedTLS uses
   dynamic record buffers to keep each TLS session small (no PSRAM). Keep-alive is on.
 
@@ -60,6 +61,9 @@
 | PUT | `/api/users/me/password` | any | Change own password (needs the current one; throttled like sign-in) |
 | POST | `/api/ota` | admin | Upload signed firmware image |
 | GET | `/api/health` | viewer | Health and version |
+| GET | `/api/tls` | admin | The HTTPS certificate in use |
+| GET | `/api/tls/csr` | admin | Certificate request for the device key (for `tools/local-ca`) |
+| PUT/DELETE | `/api/tls/certificate` | admin | Install a certificate for the device key / go back to self-signed (restarts) |
 | GET | `/api/diag` | admin | Controller details and the last crash's summary |
 | GET | `/api/diag/logs` | admin | Log ring buffer (text) |
 | GET/DELETE | `/api/diag/coredump` | admin | Download or delete the last core dump |

@@ -14,7 +14,7 @@ home Wi-Fi and from the tailnet, and from phase 2 on it can change the ventilati
 - Passwords stored as PBKDF2-HMAC-SHA256 with a per-user salt, in encrypted NVS. Lockout and backoff on failures.
 - Cookie-based sessions (`HttpOnly; Secure; SameSite=Strict`) plus a custom-header CSRF check.
 - **HTTPS only** (TLS 1.2/1.3, ECDSA P-256). The certificate is generated on the device or
-  signed by a local CA the owner installs on the phone.
+  signed by a local CA the owner installs on the phone ([ADR-0013](0013-local-ca-for-the-https-certificate.md)).
 
 Details are in [07-security.md](../07-security.md).
 

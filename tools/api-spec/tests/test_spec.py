@@ -21,6 +21,7 @@ PREFIXES = {
     "/api/units/",
     "/api/users/",
     "/api/setup/",
+    "/api/tls/",
     "/api/diag/",
     "/api/*",
 }  # "/api/*": server wildcard

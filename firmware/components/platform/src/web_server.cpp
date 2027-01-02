@@ -134,6 +134,35 @@ class PlatformSettings final : public webapi::SettingsHandler {
   }
 };
 
+// HTTPS certificate (ADR-0013): requests for the device key, certificates from the local CA.
+class PlatformTls final : public webapi::TlsHandler {
+ public:
+  explicit PlatformTls(const TlsIdentity& id) : id_(&id) {}
+  bool current(crypto::CertInfo& info) override {
+    return crypto::describeCertificate(id_->certPem.data(), info);
+  }
+  std::size_t csr(char* out, std::size_t capacity) override {
+    return crypto::writeCsr(id_->keyPem.data(), kTlsHost, wifiIpv4(), out, capacity);
+  }
+  crypto::CertProblem install(std::string_view pem) override {
+    const crypto::CertProblem problem = installCertificate(*id_, pem);
+    if (problem == crypto::CertProblem::kNone) {
+      restartSoon();  // the HTTPS server loads the certificate at start
+    }
+    return problem;
+  }
+  bool restoreSelfSigned() override {
+    const bool ok = restoreSelfSignedCertificate(*id_);
+    if (ok) {
+      restartSoon();
+    }
+    return ok;
+  }
+
+ private:
+  const TlsIdentity* id_;
+};
+
 // First-time setup: scans Wi-Fi and holds a submission until the button confirms it; then stores
 // the configuration and the admin, and restarts. The HTTPS task and the main task both use it.
 class PlatformSetup final : public webapi::SetupHandler {
@@ -247,6 +276,7 @@ struct Server {
   PlatformSetup setup;
   PlatformSettings settings;
   TlsIdentity tls;
+  PlatformTls tlsHandler{tls};  // after tls, which it refers to
   httpd_handle_t https = nullptr;
   httpd_handle_t http = nullptr;
   std::array<WsClient, kMaxWsClients> wsClients{};
@@ -582,6 +612,7 @@ esp_err_t initWebServer(const DeviceConfig& config) {
   loadAccounts(server.users);
   server.api.setSettings(&server.settings);
   server.api.setDiagnostics(&diagnostics());
+  server.api.setTls(&server.tlsHandler);
   return loadOrCreateTlsIdentity(server.tls) ? ESP_OK : ESP_FAIL;
 }
 

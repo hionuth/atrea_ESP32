@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 
@@ -27,7 +28,8 @@ constexpr uint32_t kMaxBackoffMs = 60000;
 EventGroupHandle_t g_events = nullptr;
 esp_timer_handle_t g_retryTimer = nullptr;
 uint32_t g_backoffMs = kMinBackoffMs;
-bool g_reconnect = false;  // only in station mode; the setup AP's station just scans
+std::atomic<uint32_t> g_ipv4{0};  // station address, host byte order; 0 = none
+bool g_reconnect = false;         // only in station mode; the setup AP's station just scans
 
 void retry(void* /*arg*/) { esp_wifi_connect(); }
 
@@ -44,6 +46,10 @@ void onEvent(void* /*arg*/, esp_event_base_t base, int32_t id, void* data) {
   } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
     const auto* got = static_cast<ip_event_got_ip_t*>(data);
     ESP_LOGI(kTag, "connected, address " IPSTR, IP2STR(&got->ip_info.ip));
+    g_ipv4.store((static_cast<uint32_t>(esp_ip4_addr1(&got->ip_info.ip)) << 24U) |
+                 (static_cast<uint32_t>(esp_ip4_addr2(&got->ip_info.ip)) << 16U) |
+                 (static_cast<uint32_t>(esp_ip4_addr3(&got->ip_info.ip)) << 8U) |
+                 static_cast<uint32_t>(esp_ip4_addr4(&got->ip_info.ip)));
     g_backoffMs = kMinBackoffMs;
     xEventGroupSetBits(g_events, kConnectedBit);
   } else if (base == WIFI_EVENT && id == WIFI_EVENT_AP_STACONNECTED) {
@@ -183,6 +189,8 @@ std::size_t scanNetworks(webapi::WifiNetwork* out, std::size_t max) {
   ESP_LOGI(kTag, "Wi-Fi scan found %u networks", static_cast<unsigned>(n));
   return n;
 }
+
+uint32_t wifiIpv4() { return g_ipv4.load(); }
 
 bool waitForWifi(uint32_t timeoutMs) {
   if (g_events == nullptr) {

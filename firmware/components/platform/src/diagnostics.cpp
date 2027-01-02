@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "atrea/diag/log_ring.hpp"
+#include "atrea/platform/wifi.hpp"
 #include "esp_app_desc.h"
 #include "esp_core_dump.h"
 #include "esp_flash.h"
@@ -88,6 +89,7 @@ class PlatformDiagnostics final : public webapi::DiagnosticsHandler {
     }
     d.largestFreeBlock = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
     d.taskCount = uxTaskGetNumberOfTasks();
+    d.ipv4 = wifiIpv4();
     return d;
   }
 

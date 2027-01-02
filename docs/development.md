@@ -120,6 +120,13 @@ the previous version within 5 minutes. Versions come from `firmware/version.txt`
 To test the rollback, build an image with `CONFIG_ATREA_OTA_SELFTEST_FAIL=y` and a higher
 version, sign and install it: it runs for 5 minutes, then the previous firmware comes back.
 
+### Trusted certificate
+
+`tools/local-ca` gives the controller a certificate from your own CA, so browsers stop warning
+([ADR-0013](adr/0013-local-ca-for-the-https-certificate.md)); the steps are in the
+[user guide](user-guide.md#trust-the-controllers-certificate). Its tests run in the Python tools CI
+job like the other tools.
+
 For `idf.py flash monitor` instead, install ESP-IDF v5.5.7 natively
 ([Espressif guide](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32/get-started/)), then:
 
