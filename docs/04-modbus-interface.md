@@ -227,13 +227,15 @@ Atrea's rules for the control-source registers:
 | any | write **0** to the source register | switch the parameter to Manual |
 | Manual | write **1** to the source register | hand the parameter back to the unit's weekly schedule |
 
-Firmware sequence for one parameter change (each step in its own slot, ≥ 5 s apart when
-batched):
+Firmware sequence for one parameter change (each step in its own poll slot, so the 5 s spacing
+holds for writes too; implemented in `core/src/policy/control_job.cpp`):
 
-1. Read the source register (`H1070x`) fresh.
+1. Read the control batch (`H10700` ×8: sources and values in effect) fresh, and check the
+   request against WritePolicy ([ADR-0006](adr/0006-write-allow-list.md)).
 2. Write the value register (`H1070(x+8)`, i.e. `H10708…H10711`).
 3. If the source was 1 or 2, write 2 to the source register.
-4. Read the in-effect register (`H1070(x+4)`) and compare with the target (read-back).
+4. Read the control batch again and compare the in-effect value (`H1070(x+4)`) with the target
+   (read-back), in every following slot until it matches or the job's 90 s deadline passes.
 5. Report the result. Record it in the audit log.
 
 Changes may not show while the unit is in a forced state (start-up, run-down, defrost). The job

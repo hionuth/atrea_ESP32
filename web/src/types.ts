@@ -45,8 +45,40 @@ export interface Unit {
     circulation_damper: boolean;
     filter_period_days: number;
   };
+  /** What an admin may change now (M4); null until the unit's configuration is read. */
+  controls: UnitControls | null;
   alarms: Alarm[];
   clock: string | null;
+}
+
+export interface UnitControls {
+  enabled: boolean; // the admin's "Allow control" setting
+  power: { kind: "percent"; min: number; max: number } | { kind: "levels"; max: number } | null;
+  modes: string[];
+}
+
+export type JobState = "running" | "succeeded" | "failed" | "rejected";
+
+export interface Job {
+  id: number;
+  state: JobState;
+  action: string;
+  value: number;
+  previous: number;
+  reason: string;
+  user: string;
+}
+
+export interface AuditEntry {
+  time: number | null;
+  uptime_s: number;
+  user: string;
+  unit: number;
+  action: string;
+  parameter?: "power" | "mode";
+  value: number;
+  previous: number;
+  result: JobState;
 }
 
 export interface Me {
@@ -105,6 +137,7 @@ export interface DeviceConfig {
   wifi: { ssid: string };
   units: { host: string; port: number }[];
   timezone: string;
+  control_enabled: boolean;
 }
 
 /** GET /api/diag (admin). */

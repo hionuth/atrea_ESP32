@@ -4,7 +4,7 @@ import { useEffect, useState } from "preact/hooks";
 
 import { api, ApiError, downloadText, uploadFirmware } from "../api";
 import { validateNewPassword, validateTimezone, validateUnits, validateUsername } from "../setup-validation";
-import type { CertificateInfo, DeviceConfig, Me, Role, UserEntry } from "../types";
+import type { AuditEntry, CertificateInfo, DeviceConfig, Me, Role, UserEntry } from "../types";
 
 const UNIT_NAMES = ["DUPLEX 280 ECV5", "DUPLEX 380 ECV5"] as const;
 const RESTART_RELOAD_MS = 15_000;
@@ -41,6 +41,7 @@ export function Settings({ me, onSignedOut }: { me: Me; onSignedOut: () => void 
         <>
           <Units />
           <Users me={me} onSignedOut={onSignedOut} />
+          <ChangeLog />
           <Firmware />
           <Certificate />
           <Backup />
@@ -126,6 +127,7 @@ function Units() {
   const [hosts, setHosts] = useState<[string, string]>(["", ""]);
   const [ports, setPorts] = useState<[string, string]>(["502", "502"]);
   const [timezone, setTimezone] = useState("");
+  const [controlEnabled, setControlEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -137,6 +139,7 @@ function Units() {
         setHosts([c.units[0]?.host ?? "", c.units[1]?.host ?? ""]);
         setPorts([String(c.units[0]?.port ?? 502), String(c.units[1]?.port ?? 502)]);
         setTimezone(c.timezone);
+        setControlEnabled(c.control_enabled);
       },
       (err: unknown) => setError(message(err)),
     );
@@ -158,6 +161,7 @@ function Units() {
       await api.saveSettings(
         [0, 1].map((i) => ({ host: (hosts[i] ?? "").trim(), port: Number(ports[i]) })),
         timezone.trim(),
+        controlEnabled,
       );
       setRestarting(true);
     } catch (err) {
@@ -222,8 +226,29 @@ function Units() {
         />
       </label>
       <p class="muted small">
-        Romania: EET-2EEST,M3.5.0/3,M10.5.0/4. Used for the clock and, later, the schedules. Saving restarts the
-        controller (about 10 seconds).
+        Romania: EET-2EEST,M3.5.0/3,M10.5.0/4. Used for the clock and, later, the schedules.
+      </p>
+      <label class="check">
+        <input
+          type="checkbox"
+          checked={controlEnabled}
+          onChange={(e) => {
+            const on = e.currentTarget.checked;
+            if (
+              on &&
+              !confirm(
+                "Allow this controller to change the units (power, mode, control source, filter and alarm reset)? Only the settings Atrea allows users to change are ever written.",
+              )
+            )
+              return;
+            setControlEnabled(on);
+          }}
+        />
+        Allow control of the units
+      </label>
+      <p class="muted small">
+        Off: the controller only reads the units. On: admins can change power and mode from the unit pages. Saving
+        restarts the controller (about 10 seconds).
       </p>
       {config && (
         <p class="muted small">
@@ -690,6 +715,66 @@ function Certificate() {
             </button>
           )}
         </>
+      )}
+    </section>
+  );
+}
+
+const ACTION_LABEL: Record<string, string> = {
+  power: "power",
+  mode: "mode",
+  "control-source": "control source",
+  "filter-reset": "filter reset",
+  "alarm-reset": "alarm reset",
+};
+const MODE_NAMES = ["off", "automatic", "ventilation", "circulation + ventilation", "circulation", "night precooling", "disbalance", "overpressure"];
+
+/** "power 35 → 60", "mode ventilation → off", "power source manual → schedule". */
+export function describeAudit(e: AuditEntry): string {
+  const action = ACTION_LABEL[e.action] ?? e.action;
+  if (e.action === "filter-reset" || e.action === "alarm-reset") return action;
+  if (e.action === "control-source") {
+    const name = (v: number) => (v === 0 ? "manual" : v === 1 ? "schedule" : "temporary");
+    return `${e.parameter ?? ""} source ${name(e.previous)} → ${name(e.value)}`;
+  }
+  if (e.action === "mode") return `mode ${MODE_NAMES[e.previous] ?? e.previous} → ${MODE_NAMES[e.value] ?? e.value}`;
+  return `${action} ${e.previous} → ${e.value}`;
+}
+
+function ChangeLog() {
+  const [entries, setEntries] = useState<AuditEntry[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api.audit().then(setEntries, (err: unknown) => setError(message(err)));
+  }, []);
+  return (
+    <section class="card">
+      <h2>Change log</h2>
+      {error ? (
+        <Status error={error} ok={null} />
+      ) : entries === null ? (
+        <p class="muted">Loading…</p>
+      ) : entries.length === 0 ? (
+        <p class="muted">No changes made from the controller yet.</p>
+      ) : (
+        <ul class="users">
+          {entries.map((e, i) => (
+            <li key={i}>
+              <div class="user-row">
+                <span>
+                  Unit {e.unit}: {describeAudit(e)} <span class="muted small">by {e.user}</span>
+                </span>
+                <span class={`small ${e.result === "succeeded" ? "ok" : "error"}`}>
+                  {e.result}
+                  {" · "}
+                  <span class="muted">
+                    {e.time !== null ? new Date(e.time * 1000).toLocaleString() : `${Math.round(e.uptime_s / 60)} min after start`}
+                  </span>
+                </span>
+              </div>
+            </li>
+          ))}
+        </ul>
       )}
     </section>
   );

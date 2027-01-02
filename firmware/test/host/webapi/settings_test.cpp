@@ -29,17 +29,20 @@ class FakeSettings final : public SettingsHandler {
     std::snprintf(s.wifiSsid.data(), s.wifiSsid.size(), "%s", "HomeWiFi");  // NOLINT
     s.units = units;
     s.timezone = timezone;
+    s.controlEnabled = controlEnabled;
     return s;
   }
   bool saveSettings(const DeviceSettings& d) override {
     units = d.units;
     timezone = d.timezone;
+    controlEnabled = d.controlEnabled;
     ++unitSaves;
     return !failSaves;
   }
   UserStore stored;
   std::array<SetupUnit, kSetupUnitCount> units{};
   std::array<char, 48> timezone{'E', 'E', 'T', '-', '2'};
+  bool controlEnabled = false;
   int accountSaves = 0;
   int unitSaves = 0;
   bool failSaves = false;
@@ -189,7 +192,7 @@ TEST_F(SettingsTest, AdminReadsAndChangesUnitAddresses) {
                 "192.0.2.10");
   EXPECT_EQ(call(Method::kGet, "/api/config", admin).body,
             R"({"wifi":{"ssid":"HomeWiFi"},"units":[{"host":"192.0.2.10","port":502},)"
-            R"({"host":"","port":502}],"timezone":"EET-2"})");
+            R"({"host":"","port":502}],"timezone":"EET-2","control_enabled":false})");
 
   const auto saved = call(Method::kPut, "/api/config", admin,
                           R"({"units":[{"host":"192.0.2.20","port":5020},{"host":"unit2.lan"}]})");
@@ -223,6 +226,32 @@ TEST_F(SettingsTest, AdminReadsAndChangesUnitAddresses) {
            R"({"units":[{"host":"192.0.2.20"},{"host":""}],"timezone":"Europe/Bucharest; rm"})");
   EXPECT_EQ(badTz.status, 400);
   EXPECT_NE(badTz.body.find("POSIX TZ"), std::string::npos);
+}
+
+TEST_F(SettingsTest, ControlIsSwitchedOnExplicitlyAndNeverByAnImport) {
+  const std::string admin = loginCookie();
+  constexpr const char* kUnits = R"("units":[{"host":"192.0.2.10"},{"host":""}])";
+  EXPECT_EQ(call(Method::kPut, "/api/config", admin,
+                 std::string("{") + kUnits + R"(,"control_enabled":"yes"})")
+                .status,
+            400);
+  EXPECT_FALSE(settings.controlEnabled);
+  EXPECT_EQ(call(Method::kPut, "/api/config", admin,
+                 std::string("{") + kUnits + R"(,"control_enabled":true})")
+                .status,
+            202);
+  EXPECT_TRUE(settings.controlEnabled);
+  EXPECT_EQ(call(Method::kPut, "/api/config", admin, std::string("{") + kUnits + "}").status, 202);
+  EXPECT_TRUE(settings.controlEnabled);  // not given: kept
+  const std::string exported = call(Method::kGet, "/api/config/export", admin).body;
+  EXPECT_EQ(exported.find("control_enabled"), std::string::npos);  // not part of a backup
+  settings.controlEnabled = false;
+  EXPECT_EQ(call(Method::kPost, "/api/config/import", admin,
+                 R"({"format":"atrea-controller-config","version":1,)"
+                 R"("units":[{"host":"192.0.2.10"},{"host":""}],"control_enabled":true})")
+                .status,
+            202);
+  EXPECT_FALSE(settings.controlEnabled);  // an import never switches control on
 }
 
 TEST_F(SettingsTest, ExportsAndImportsTheConfiguration) {

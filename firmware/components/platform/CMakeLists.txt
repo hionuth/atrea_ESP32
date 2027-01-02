@@ -6,6 +6,7 @@ idf_component_register(
         "src/auth_store.cpp"
         "src/button.cpp"
         "src/config_store.cpp"
+        "src/control_service.cpp"
         "src/diagnostics.cpp"
         "src/ota_update.cpp"
         "src/state_store.cpp"

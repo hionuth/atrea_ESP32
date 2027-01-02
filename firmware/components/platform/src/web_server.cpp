@@ -9,6 +9,7 @@
 
 #include "atrea/platform/auth_store.hpp"
 #include "atrea/platform/config_store.hpp"
+#include "atrea/platform/control_service.hpp"
 #include "atrea/platform/diagnostics.hpp"
 #include "atrea/platform/ota_update.hpp"
 #include "atrea/platform/state_store.hpp"
@@ -58,6 +59,7 @@ class PlatformData final : public webapi::DataSource {
     v.id = static_cast<uint8_t>(index + 1);
     v.name = names_.at(index).data();
     v.enabled = snap.enabled;
+    v.controlEnabled = controlEnabled();
     v.state = snap.state;
     v.nowMs = nowMs();
     return v;
@@ -112,6 +114,7 @@ class PlatformSettings final : public webapi::SettingsHandler {
     }
     std::memcpy(s.timezone.data(), config.timezone.data(),
                 std::min(s.timezone.size(), config.timezone.size()) - 1);
+    s.controlEnabled = config.controlEnabled;
     return s;
   }
   bool saveSettings(const webapi::DeviceSettings& settings) override {
@@ -125,6 +128,11 @@ class PlatformSettings final : public webapi::SettingsHandler {
     config.timezone.fill('\0');
     std::memcpy(config.timezone.data(), settings.timezone.data(),
                 std::min(config.timezone.size(), settings.timezone.size()) - 1);
+    if (settings.controlEnabled != config.controlEnabled) {
+      ESP_LOGW(kTag, "control of the units %s by an admin",
+               settings.controlEnabled ? "ENABLED" : "switched off");
+    }
+    config.controlEnabled = settings.controlEnabled;
     if (saveConfig(config) != ESP_OK) {
       return false;
     }
@@ -613,6 +621,7 @@ esp_err_t initWebServer(const DeviceConfig& config) {
   server.api.setSettings(&server.settings);
   server.api.setDiagnostics(&diagnostics());
   server.api.setTls(&server.tlsHandler);
+  server.api.setControl(&controlHandler());
   return loadOrCreateTlsIdentity(server.tls) ? ESP_OK : ESP_FAIL;
 }
 

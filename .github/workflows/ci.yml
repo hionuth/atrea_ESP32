@@ -105,14 +105,15 @@ jobs:
           budget=$(( 0x1C0000 * 90 / 100 ))
           echo "App image: ${size} bytes, budget ${budget} bytes"
           test "${size}" -le "${budget}"
-      - name: No Modbus write path in the firmware (until M4, ADR-0006)
+      - name: Control stays off by default (ADR-0006, M4)
         working-directory: firmware
         run: |
-          source "$IDF_PATH/export.sh" >/dev/null
-          if xtensa-esp32-elf-nm -C build/atrea_controller.elf | grep -E "ModbusTcpClient::write|encodeWrite"; then
-            echo "::error::Modbus write code is linked into the firmware"; exit 1
-          fi
-          echo "OK: no Modbus write symbols in the image"
+          # Writes exist since M4, but only behind WritePolicy (Semgrep rule
+          # atrea-modbus-write-outside-write-policy) and the admin's "Allow control" setting,
+          # which a new or reset controller starts with switched off.
+          grep -q 'bool controlEnabled = false;' components/platform/include/atrea/platform/config_store.hpp
+          grep -q 'bool controlEnabled = false;' components/webapi/include/atrea/webapi/api.hpp
+          echo "OK: control is off until an admin enables it"
       - name: Only cJSON's parser is linked (VEX claims in docs/security/triage.md)
         working-directory: firmware
         run: |

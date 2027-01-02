@@ -44,14 +44,15 @@
 | GET | `/api/units` | viewer | Summary of both units |
 | GET | `/api/units/{id}` | viewer | Full `UnitState` |
 | GET | `/api/units/{id}/alarms` | viewer | Active alarms and warnings |
-| POST | `/api/units/{id}/power` | admin | `{value, duration_min?}` set power (phase 2) |
-| POST | `/api/units/{id}/mode` | admin | `{value}` set mode (phase 2) |
-| POST | `/api/units/{id}/control-source` | admin | `{parameter, source: manual\|schedule}` |
+| POST | `/api/units/{id}/power` | admin | `{value}` set power (M4); 202 with a job, 200 if already set |
+| POST | `/api/units/{id}/mode` | admin | `{value: mode name}` set mode (M4) |
+| POST | `/api/units/{id}/control-source` | admin | `{parameter: power\|mode, source: manual\|schedule}` |
 | POST | `/api/units/{id}/filter-reset` | admin | Write `C10007` |
 | POST | `/api/units/{id}/alarm-reset` | admin | Write `C10005` |
+| GET | `/api/jobs/{id}` | viewer | A control job's state: running, succeeded, failed, rejected (with the reason) |
 | GET/PUT | `/api/schedule` | viewer/admin | Schedule config, see [05](05-scheduling.md) (phase 3) |
 | POST | `/api/schedule/override` | admin | Timed override |
-| GET | `/api/audit` | admin | Audit log |
+| GET | `/api/audit` | admin | Audit log: the newest control actions (who, unit, old → new, result) |
 | GET/PUT | `/api/config` | admin | Device config: Wi-Fi network name (read-only), unit addresses and time zone; a change restarts the controller |
 | GET | `/api/config/export` | admin | Download the settings (unit addresses, time zone; no Wi-Fi, no accounts) |
 | POST | `/api/config/import` | admin | Apply an export (restarts the controller) |
@@ -68,9 +69,10 @@
 | GET | `/api/diag/logs` | admin | Log ring buffer (text) |
 | GET/DELETE | `/api/diag/coredump` | admin | Download or delete the last core dump |
 
-- Control calls return **202** with a `job_id`. The result arrives over WebSocket
-  (`{"type":"job","id":…,"status":"ok"|"failed","reason":…}`) and at `GET /api/jobs/{id}`.
-  The firmware never blocks an HTTP request on Modbus I/O.
+- Control calls are checked against the latest unit state first (refusals come back at once with
+  the reason) and return **202** with a `job_id`; the app follows it at `GET /api/jobs/{id}`. The
+  firmware never blocks an HTTP request on Modbus I/O. Each unit's JSON has `controls`: whether
+  control is enabled, the power range for its fan control and the modes it offers.
 - Errors use `application/problem+json` (`type`, `title`, `detail`).
 - Request bodies are capped at 8 KB (OTA excepted). JSON is parsed with a bounded parser.
 - The API is versioned as a whole with the firmware. The routes that exist are described in

@@ -72,6 +72,10 @@ DeviceConfig loadConfig() {
   loadString(h, "wifi_pass", c.wifiPassword);
   loadString(h, "tz", c.timezone);
   uint32_t spacing = 0;
+  uint8_t control = 0;
+  if (nvs_get_u8(h, "control", &control) == ESP_OK) {
+    c.controlEnabled = control == 1;
+  }
   if (nvs_get_u32(h, "spacing_ms", &spacing) == ESP_OK && spacing >= 200) {
     c.pollSpacingMs = spacing;
   }
@@ -108,6 +112,9 @@ esp_err_t saveConfig(const DeviceConfig& c) {
   if (err == ESP_OK) {
     err = nvs_set_u32(h, "spacing_ms", c.pollSpacingMs);
   }
+  if (err == ESP_OK) {
+    err = nvs_set_u8(h, "control", c.controlEnabled ? 1 : 0);
+  }
   for (std::size_t i = 0; i < kUnitCount && err == ESP_OK; ++i) {
     unitKey(key, i, "name");
     err = nvs_set_str(h, key.data(), c.units[i].name.data());
@@ -130,7 +137,7 @@ esp_err_t saveConfig(const DeviceConfig& c) {
 esp_err_t eraseConfig() {
   // Factory reset wipes the configuration, the accounts and the TLS identity (found on the
   // device: only the configuration was erased, so a forgotten password couldn't be recovered).
-  for (const char* ns : {kNamespace, "auth", "tls"}) {
+  for (const char* ns : {kNamespace, "auth", "tls", "audit"}) {
     nvs_handle_t h = 0;
     esp_err_t err = nvs_open(ns, NVS_READWRITE, &h);
     if (err == ESP_ERR_NVS_NOT_FOUND) {

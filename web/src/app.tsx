@@ -92,7 +92,7 @@ export function App() {
       <Header me={me} live={live} onSignOut={signOut} />
       <main class="content">
         {route.page === "unit" ? (
-          <UnitDetail unit={units?.find((u) => u.id === route.id)} />
+          <UnitDetail unit={units?.find((u) => u.id === route.id)} me={me} />
         ) : route.page === "settings" ? (
           <Settings me={me} onSignedOut={signedOut} />
         ) : route.page === "diagnostics" ? (

@@ -12,7 +12,8 @@ import {
   statusLabel,
   unitStatus,
 } from "../format";
-import type { Unit } from "../types";
+import type { Me, Unit } from "../types";
+import { Controls } from "./Controls";
 
 function Row({ label, children }: { label: string; children: ComponentChildren }) {
   return (
@@ -23,7 +24,7 @@ function Row({ label, children }: { label: string; children: ComponentChildren }
   );
 }
 
-export function UnitDetail({ unit }: { unit: Unit | undefined }) {
+export function UnitDetail({ unit, me }: { unit: Unit | undefined; me?: Me }) {
   if (!unit) {
     return (
       <p class="center">
@@ -86,6 +87,8 @@ export function UnitDetail({ unit }: { unit: Unit | undefined }) {
           <p class="muted">No data yet.</p>
         )}
       </section>
+
+      {me?.role === "admin" && <Controls unit={unit} />}
 
       <section class="card">
         <h2>Temperatures</h2>

@@ -8,6 +8,7 @@
 #include "atrea/app/health.hpp"
 #include "atrea/platform/button.hpp"
 #include "atrea/platform/config_store.hpp"
+#include "atrea/platform/control_service.hpp"
 #include "atrea/platform/diagnostics.hpp"
 #include "atrea/platform/ota_update.hpp"
 #include "atrea/platform/state_store.hpp"
@@ -181,6 +182,7 @@ extern "C" void app_main(void) {
 
   const platform::DeviceConfig config = platform::loadConfig();
   ESP_ERROR_CHECK(platform::initNetwork());
+  platform::initControl(config.controlEnabled);  // before the unit tasks and the web server
   ESP_ERROR_CHECK(platform::initWebServer(config));
 
   if (!config.provisioned() || !platform::webHasAccounts()) {

@@ -22,6 +22,7 @@ export function makeUnit(overrides: Partial<Unit> = {}): Unit {
     airflow: { supply_requested: 0, extract_requested: 0, supply_actual: 0, extract_actual: 0 },
     outputs: { m1_mv: 4800, m2_mv: 4800, heating: false },
     config: { fan_control: "direct-speed", bypass_fitted: true, circulation_damper: false, filter_period_days: 180 },
+    controls: { enabled: true, power: { kind: "percent", min: 12, max: 100 }, modes: ["off", "automatic", "ventilation"] },
     alarms: [],
     clock: "2027-01-04T12:00:00",
     ...overrides,

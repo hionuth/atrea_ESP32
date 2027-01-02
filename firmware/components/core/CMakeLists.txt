@@ -10,6 +10,8 @@ set(ATREA_CORE_SRCS
     "src/model/unit_state.cpp"
     "src/poll/batches.cpp"
     "src/poll/planner.cpp"
+    "src/policy/control_job.cpp"
+    "src/policy/write_policy.cpp"
     "src/rd5/alarms.cpp"
     "src/rd5/registers.cpp"
     "src/rd5/temperature.cpp"

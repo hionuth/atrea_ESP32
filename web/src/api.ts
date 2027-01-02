@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // Thin client for the device's REST API. Same-origin only; the session cookie is HttpOnly.
 import type {
+  AuditEntry,
   CertificateInfo,
   DeviceConfig,
   Diagnostics,
   Health,
+  Job,
   Me,
   Role,
   SetupConfirmation,
@@ -91,6 +93,12 @@ export function uploadFirmware(
   });
 }
 
+export interface ControlReply {
+  job_id: number | null;
+  state?: string;
+  reason?: string;
+}
+
 export const api = {
   login: (username: string, password: string) =>
     request<Me>("POST", "/api/auth/login", { username, password }),
@@ -112,8 +120,8 @@ export const api = {
   changeOwnPassword: (current: string, next: string) =>
     request<undefined>("PUT", "/api/users/me/password", { current, new: next }),
   config: () => request<DeviceConfig>("GET", "/api/config"),
-  saveSettings: (units: { host: string; port: number }[], timezone: string) =>
-    request<{ restart_in_s: number }>("PUT", "/api/config", { units, timezone }),
+  saveSettings: (units: { host: string; port: number }[], timezone: string, controlEnabled: boolean) =>
+    request<{ restart_in_s: number }>("PUT", "/api/config", { units, timezone, control_enabled: controlEnabled }),
   exportConfig: () => request<Record<string, unknown>>("GET", "/api/config/export"),
   importConfig: (config: unknown) => request<{ restart_in_s: number }>("POST", "/api/config/import", config),
   diagnostics: () => request<Diagnostics>("GET", "/api/diag"),
@@ -124,6 +132,17 @@ export const api = {
   },
   eraseCrash: () => request<undefined>("DELETE", "/api/diag/coredump"),
   certificate: () => request<CertificateInfo>("GET", "/api/tls"),
+  /** Control (M4). 202 gives a job to follow; 200 (job_id null) means nothing needed changing. */
+  setPower: (unitId: number, value: number) =>
+    request<ControlReply>("POST", `/api/units/${unitId}/power`, { value }),
+  setMode: (unitId: number, value: string) =>
+    request<ControlReply>("POST", `/api/units/${unitId}/mode`, { value }),
+  setSource: (unitId: number, parameter: "power" | "mode", source: "manual" | "schedule") =>
+    request<ControlReply>("POST", `/api/units/${unitId}/control-source`, { parameter, source }),
+  resetFilter: (unitId: number) => request<ControlReply>("POST", `/api/units/${unitId}/filter-reset`, {}),
+  resetAlarms: (unitId: number) => request<ControlReply>("POST", `/api/units/${unitId}/alarm-reset`, {}),
+  job: (id: number) => request<Job>("GET", `/api/jobs/${id}`),
+  audit: async () => (await request<{ entries: AuditEntry[] }>("GET", "/api/audit")).entries,
   restoreSelfSigned: () => request<{ restart_in_s: number }>("DELETE", "/api/tls/certificate"),
 };
 

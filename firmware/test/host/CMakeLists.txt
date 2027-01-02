@@ -72,6 +72,9 @@ add_executable(core_tests
     model/unit_state_test.cpp
     modbus/codec_test.cpp
     poll/planner_test.cpp
+    policy/audit_log_test.cpp
+    policy/control_job_test.cpp
+    policy/write_policy_test.cpp
     rd5/alarms_test.cpp
     rd5/registers_test.cpp
     rd5/temperature_test.cpp
@@ -82,6 +85,7 @@ gtest_discover_tests(core_tests)
 
 add_executable(webapi_tests
     webapi/api_test.cpp
+    webapi/control_api_test.cpp
     webapi/auth_test.cpp
     webapi/crypto_test.cpp
     webapi/json_test.cpp

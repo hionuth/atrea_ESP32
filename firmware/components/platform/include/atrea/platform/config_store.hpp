@@ -27,6 +27,7 @@ struct DeviceConfig {
   std::array<UnitConfig, kUnitCount> units{};
   uint32_t pollSpacingMs = 5000;
   std::array<char, 48> timezone{};
+  bool controlEnabled = false;  // "Allow control" (M4): off until the admin switches it on
 
   [[nodiscard]] bool provisioned() const { return wifiSsid[0] != '\0'; }
 };
@@ -40,8 +41,8 @@ DeviceConfig loadConfig();
 /// Stores the configuration in NVS.
 esp_err_t saveConfig(const DeviceConfig& config);
 
-/// Factory reset: erases the stored configuration, accounts and TLS identity. Kconfig defaults
-/// apply afterwards; a new certificate and (dev) admin are created at the next boot.
+/// Factory reset: erases the stored configuration, accounts, TLS identity and audit log. Kconfig
+/// defaults apply afterwards; a new certificate and (dev) admin are created at the next boot.
 esp_err_t eraseConfig();
 
 }  // namespace atrea::platform

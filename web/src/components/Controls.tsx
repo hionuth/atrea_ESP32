@@ -1,0 +1,224 @@
+// SPDX-License-Identifier: Apache-2.0
+// Unit control for admins (M4): power, mode, control source, filter and alarm reset. Every
+// change runs as a job on the controller (written, then read back); this follows it.
+import { useEffect, useState } from "preact/hooks";
+
+import { api, ApiError, type ControlReply } from "../api";
+import { formatMode, formatSource } from "../format";
+import type { Job, Unit } from "../types";
+
+const POLL_MS = 2000;
+const LEVELS = ["Off", "Low (night)", "High (day)"];
+
+function message(err: unknown): string {
+  return err instanceof ApiError ? err.message : "The controller did not answer.";
+}
+
+/** Text for a finished or running job. */
+export function describeJob(job: Job): string {
+  switch (job.state) {
+    case "running":
+      return "Sending to the unit and waiting for it to confirm…";
+    case "succeeded":
+      return job.reason === "already set" ? "Already set." : "Done: the unit confirmed the change.";
+    case "rejected":
+      return `Not sent: ${job.reason}.`;
+    case "failed":
+      return `Failed: ${job.reason}.`;
+  }
+}
+
+export function Controls({ unit }: { unit: Unit }) {
+  const controls = unit.controls;
+  const c = unit.control;
+  const [job, setJob] = useState<Job | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [power, setPower] = useState<number>(c?.power ?? 0);
+  const [mode, setMode] = useState<string>(c?.mode ?? "");
+  const running = job?.state === "running";
+
+  // Follow the job until it finishes.
+  useEffect(() => {
+    if (!job || job.state !== "running") return undefined;
+    const timer = setInterval(() => {
+      api.job(job.id).then(setJob, (err: unknown) => setError(message(err)));
+    }, POLL_MS);
+    return () => clearInterval(timer);
+  }, [job]);
+
+  if (!controls) {
+    return (
+      <section class="card">
+        <h2>Control</h2>
+        <p class="muted">Available once the unit's configuration has been read.</p>
+      </section>
+    );
+  }
+  if (!controls.enabled) {
+    return (
+      <section class="card">
+        <h2>Control</h2>
+        <p class="muted">
+          Control is switched off. Turn on <a href="#/settings">Settings → Ventilation units → Allow control</a> to change
+          the units from here.
+        </p>
+      </section>
+    );
+  }
+
+  const send = async (action: string, call: () => Promise<ControlReply>, confirmText?: string) => {
+    if (confirmText && !confirm(confirmText)) return;
+    setError(null);
+    try {
+      const r = await call();
+      if (r.job_id === null) {
+        setJob({ id: 0, state: "succeeded", action, value: 0, previous: 0, reason: r.reason ?? "", user: "" });
+      } else {
+        setJob(await api.job(r.job_id));
+      }
+    } catch (err) {
+      setError(message(err));
+    }
+  };
+
+  const p = controls.power;
+  return (
+    <section class="card form controls">
+      <h2>Control</h2>
+
+      <div>
+        <h3>Power</h3>
+        {p === null ? (
+          <p class="muted small">Power is set by the unit's external inputs, not over the network.</p>
+        ) : p.kind === "percent" ? (
+          <>
+            <label>
+              {power === 0 ? "Off" : `${power} %`}
+              <input
+                type="range"
+                min={0}
+                max={p.max}
+                step={1}
+                value={power}
+                disabled={running}
+                onInput={(e) => {
+                  const v = Number(e.currentTarget.value);
+                  setPower(v > 0 && v < p.min ? p.min : v); // below the minimum means off or the minimum
+                }}
+              />
+            </label>
+            <button type="button" disabled={running} onClick={() => void send("power", () => api.setPower(unit.id, power))}>
+              Set power
+            </button>
+          </>
+        ) : (
+          <div class="buttons">
+            {LEVELS.slice(0, p.max + 1).map((label, level) => (
+              <button
+                type="button"
+                key={label}
+                disabled={running}
+                class={c?.power === level ? "selected" : ""}
+                onClick={() => void send("power", () => api.setPower(unit.id, level))}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        {c && <SourceLine unit={unit} parameter="power" running={running} send={send} />}
+      </div>
+
+      <div>
+        <h3>Mode</h3>
+        <label>
+          Mode
+          <select value={mode} disabled={running} onChange={(e) => setMode(e.currentTarget.value)}>
+            {controls.modes.map((m) => (
+              <option key={m} value={m}>
+                {formatMode(m)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="button" disabled={running} onClick={() => void send("mode", () => api.setMode(unit.id, mode))}>
+          Set mode
+        </button>
+        {c && <SourceLine unit={unit} parameter="mode" running={running} send={send} />}
+      </div>
+
+      <div>
+        <h3>Maintenance</h3>
+        <div class="buttons">
+          <button
+            type="button"
+            disabled={running}
+            onClick={() =>
+              void send(
+                "filter-reset",
+                () => api.resetFilter(unit.id),
+                "Reset the filter-change interval? Do this after replacing the filters.",
+              )
+            }
+          >
+            Filters replaced
+          </button>
+          <button
+            type="button"
+            disabled={running}
+            onClick={() =>
+              void send("alarm-reset", () => api.resetAlarms(unit.id), "Acknowledge the unit's resettable alarms?")
+            }
+          >
+            Reset alarms
+          </button>
+        </div>
+      </div>
+
+      {job && (
+        <p class={job.state === "succeeded" ? "ok" : job.state === "running" ? "muted" : "error"} role="status">
+          {describeJob(job)}
+        </p>
+      )}
+      {error && (
+        <p class="error" role="alert">
+          {error}
+        </p>
+      )}
+      <p class="muted small">
+        A change made while the unit runs its schedule lasts until the schedule's next step (temporary). “Take manual
+        control” keeps it until you change it again.
+      </p>
+    </section>
+  );
+}
+
+function SourceLine({
+  unit,
+  parameter,
+  running,
+  send,
+}: {
+  unit: Unit;
+  parameter: "power" | "mode";
+  running: boolean;
+  send: (action: string, call: () => Promise<ControlReply>) => Promise<void>;
+}) {
+  const source = unit.control?.sources[parameter] ?? "manual";
+  const toSchedule = source === "manual";
+  return (
+    <p class="muted small">
+      Now: {formatSource(source)}.{" "}
+      <button
+        type="button"
+        class="link"
+        disabled={running}
+        onClick={() =>
+          void send("control-source", () => api.setSource(unit.id, parameter, toSchedule ? "schedule" : "manual"))
+        }
+      >
+        {toSchedule ? "Hand back to the unit's schedule" : "Take manual control"}
+      </button>
+    </p>
+  );
+}
