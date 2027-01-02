@@ -39,4 +39,8 @@ bool waitForWifi(uint32_t timeoutMs);
 /// Signal strength of the current access point (dBm), or 0 when not connected.
 [[nodiscard]] int8_t wifiRssi();
 
+/// The station's IPv4 address in host byte order (10.0.0.2 = 0x0A000002); 0 before the first
+/// connection. For the certificate request (the local CA puts it in the certificate).
+[[nodiscard]] uint32_t wifiIpv4();
+
 }  // namespace atrea::platform

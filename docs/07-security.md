@@ -72,17 +72,15 @@ it. Recommended network measures (documented, not enforced by us):
 
 - TLS 1.2 and 1.3 only (mbedTLS). ECDHE key exchange. AES-GCM or ChaCha20-Poly1305. ECDSA P-256
   certificate.
-- **Trust on the phone:** the device certificate is self-signed, so browsers warn until it is
-  trusted. Options, documented in the user guide:
-  1. **Local CA (recommended):** `tools/local-ca` creates a small CA on your laptop, the CA cert
-     is installed once on the phone (iOS: install the profile and enable full trust; Android:
-     user CA), and the device cert is signed by it. This gives a clean padlock and allows the
-     PWA service worker.
+- **Trust on the phone:** the device certificate starts self-signed, so browsers warn until it is
+  trusted. Options, described in the [user guide](user-guide.md#trust-the-controllers-certificate):
+  1. **Local CA (recommended, [ADR-0013](adr/0013-local-ca-for-the-https-certificate.md)):**
+     `tools/local-ca` creates a small CA on your computer, name-constrained to `atrea.local` and
+     private addresses. Its certificate is installed once on each phone (iOS: install the profile
+     and enable full trust; Android: CA certificate). `local_ca.py enroll` signs the controller's
+     certificate request; the controller's private key never leaves it.
   2. Accept the self-signed certificate in the browser (works, with warnings and no service
      worker).
-  3. **Tailscale Serve** on the subnet-router host as an HTTPS front end with a real `*.ts.net`
-     certificate, proxying to the ESP32. To check if that proxy target is supported in your
-     setup **(verify)**.
 - HTTP port 80 only redirects. HSTS is sent once the certificate is trusted (config flag).
 - Response security headers: `Content-Security-Policy: default-src 'self'; frame-ancestors 'none'`,
   `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`

@@ -119,6 +119,7 @@ export interface Diagnostics {
   largest_free_block: number;
   tasks: number;
   rssi: number;
+  ip: string | null;
   time_synced: boolean;
   crash: null | {
     task: string;
@@ -127,4 +128,15 @@ export interface Diagnostics {
     backtrace_complete: boolean;
     size: number;
   };
+}
+
+/** GET /api/tls (admin): the certificate the controller serves. */
+export interface CertificateInfo {
+  subject: string;
+  issuer: string;
+  self_signed: boolean;
+  not_before: string;
+  not_after: string;
+  names: string;
+  fingerprint: string;
 }

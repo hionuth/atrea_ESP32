@@ -3,6 +3,7 @@
 // Settings routes: user management, own password, unit addresses (docs/06-web-api-and-ui.md).
 // Admin-only except PUT /api/users/me/password; the role check is in Api::handle.
 #include <algorithm>
+#include <charconv>
 #include <cstring>
 #include <string_view>
 
@@ -287,6 +288,67 @@ std::optional<std::string_view> timezoneOf(const cJSON* root) {
   return std::string_view(tz->valuestring);
 }
 
+// "192.0.2.20" from a host-order IPv4 address.
+struct Ipv4Text {
+  explicit Ipv4Text(uint32_t address) {
+    for (int shift = 24; shift >= 0; shift -= 8) {
+      const auto r = std::to_chars(text.data() + len, text.data() + text.size() - 1,
+                                   (address >> static_cast<unsigned>(shift)) & 0xFFU);
+      len = static_cast<std::size_t>(r.ptr - text.data());
+      if (shift > 0) {
+        text.at(len++) = '.';
+      }
+    }
+  }
+  [[nodiscard]] std::string_view view() const { return {text.data(), len}; }
+  std::array<char, 16> text{};
+  std::size_t len = 0;
+};
+
+// "0x400d1234"
+struct HexWord {
+  explicit HexWord(uint32_t v) {
+    static constexpr std::string_view kDigits = "0123456789abcdef";
+    for (std::size_t i = 0; i < 8; ++i) {
+      text.at(2 + i) = kDigits[(v >> (28U - 4U * i)) & 0xFU];
+    }
+  }
+  [[nodiscard]] std::string_view view() const { return {text.data(), 10}; }
+  std::array<char, 11> text{'0', 'x'};
+};
+
+void writeCrash(JsonWriter& json, const std::optional<CrashSummary>& crash) {
+  if (!crash) {
+    json.null();
+    return;
+  }
+  json.beginObject().key("task").string(crash->task.data());
+  json.key("pc").string(HexWord(crash->pc).view()).key("backtrace").beginArray();
+  for (std::size_t i = 0; i < crash->depth && i < crash->backtrace.size(); ++i) {
+    json.string(HexWord(crash->backtrace.at(i)).view());
+  }
+  json.endArray().key("backtrace_complete").boolean(!crash->corrupted);
+  json.key("size").number(crash->sizeBytes).endObject();
+}
+
+void writeDiagnostics(JsonWriter& json, const DiagInfo& info, const HealthView& now,
+                      const std::optional<CrashSummary>& crash) {
+  json.beginObject().key("firmware").string(now.firmwareVersion);
+  json.key("build").string(info.build.data()).key("partition").string(info.partition);
+  json.key("reset_reason").string(info.resetReason).key("uptime_s").number(now.uptimeS);
+  json.key("free_heap").number(now.freeHeap).key("min_free_heap").number(now.minFreeHeap);
+  json.key("largest_free_block").number(info.largestFreeBlock);
+  json.key("tasks").number(info.taskCount).key("rssi").number(now.rssi).key("ip");
+  if (info.ipv4 != 0) {
+    json.string(Ipv4Text(info.ipv4).view());
+  } else {
+    json.null();
+  }
+  json.key("time_synced").boolean(now.timeSynced).key("crash");
+  writeCrash(json, crash);
+  json.endObject();
+}
+
 }  // namespace
 
 void Api::configPathRoutes(const Request& req, std::string_view path, Response& res) {
@@ -438,37 +500,8 @@ void Api::diagRoutes(const Request& req, std::string_view path, Response& res) {
     return;
   }
   if (path == "/api/diag" && req.method == Method::kGet) {
-    const DiagInfo info = diagnostics_->info();
-    const HealthView now = data_->health();
     JsonWriter json(res.body, res.capacity);
-    json.beginObject().key("firmware").string(now.firmwareVersion);
-    json.key("build").string(info.build.data()).key("partition").string(info.partition);
-    json.key("reset_reason").string(info.resetReason).key("uptime_s").number(now.uptimeS);
-    json.key("free_heap").number(now.freeHeap).key("min_free_heap").number(now.minFreeHeap);
-    json.key("largest_free_block").number(info.largestFreeBlock);
-    json.key("tasks").number(info.taskCount).key("rssi").number(now.rssi);
-    json.key("time_synced").boolean(now.timeSynced).key("crash");
-    if (const auto crash = diagnostics_->crash()) {
-      json.beginObject().key("task").string(crash->task.data());
-      std::array<char, 11> hex{};
-      auto hexOf = [&hex](uint32_t v) {
-        static constexpr std::string_view kDigits = "0123456789abcdef";
-        hex = {'0', 'x'};
-        for (std::size_t i = 0; i < 8; ++i) {
-          hex.at(2 + i) = kDigits[(v >> (28U - 4U * i)) & 0xFU];
-        }
-        return std::string_view(hex.data(), 10);
-      };
-      json.key("pc").string(hexOf(crash->pc)).key("backtrace").beginArray();
-      for (std::size_t i = 0; i < crash->depth && i < crash->backtrace.size(); ++i) {
-        json.string(hexOf(crash->backtrace.at(i)));
-      }
-      json.endArray().key("backtrace_complete").boolean(!crash->corrupted);
-      json.key("size").number(crash->sizeBytes).endObject();
-    } else {
-      json.null();
-    }
-    json.endObject();
+    writeDiagnostics(json, diagnostics_->info(), data_->health(), diagnostics_->crash());
     finish(res, json);
     return;
   }
@@ -488,6 +521,61 @@ void Api::diagRoutes(const Request& req, std::string_view path, Response& res) {
   }
   const bool known =
       path == "/api/diag" || path == "/api/diag/logs" || path == "/api/diag/coredump";
+  problem(res, known ? 405 : 404, known ? "Method not allowed" : "Not found");
+}
+
+void Api::tlsRoutes(const Request& req, std::string_view path, Response& res) {
+  if (tls_ == nullptr) {
+    problem(res, 503, "Certificate settings unavailable");
+    return;
+  }
+  if (path == "/api/tls" && req.method == Method::kGet) {
+    crypto::CertInfo info;
+    if (!tls_->current(info)) {
+      problem(res, 500, "Could not read the certificate");
+      return;
+    }
+    JsonWriter json(res.body, res.capacity);
+    json.beginObject().key("subject").string(info.subject.data());
+    json.key("issuer").string(info.issuer.data()).key("self_signed").boolean(info.selfSigned);
+    json.key("not_before").string(info.notBefore.data());
+    json.key("not_after").string(info.notAfter.data()).key("names").string(info.names.data());
+    json.key("fingerprint").string(info.fingerprint.data()).endObject();
+    finish(res, json);
+    return;
+  }
+  if (path == "/api/tls/csr" && req.method == Method::kGet) {
+    res.contentType = "application/pkcs10";
+    res.length = tls_->csr(res.body, res.capacity);
+    if (res.length == 0) {
+      problem(res, 500, "Could not create the certificate request");
+    }
+    return;
+  }
+  if (path == "/api/tls/certificate" && req.method == Method::kPut) {
+    const crypto::CertProblem p = tls_->install(req.body);
+    if (p != crypto::CertProblem::kNone) {
+      problem(res, 400, "Certificate refused", crypto::toString(p));
+      return;
+    }
+    res.status = 202;  // stored; the controller restarts to use it
+    JsonWriter json(res.body, res.capacity);
+    json.beginObject().key("restart_in_s").number(3).endObject();
+    finish(res, json);
+    return;
+  }
+  if (path == "/api/tls/certificate" && req.method == Method::kDelete) {
+    if (!tls_->restoreSelfSigned()) {
+      problem(res, 500, "Could not create a self-signed certificate");
+      return;
+    }
+    res.status = 202;
+    JsonWriter json(res.body, res.capacity);
+    json.beginObject().key("restart_in_s").number(3).endObject();
+    finish(res, json);
+    return;
+  }
+  const bool known = path == "/api/tls" || path == "/api/tls/csr" || path == "/api/tls/certificate";
   problem(res, known ? 405 : 404, known ? "Method not allowed" : "Not found");
 }
 

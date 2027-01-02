@@ -54,6 +54,7 @@ describe("settings page", () => {
     expect(html).not.toContain("Users");
     expect(html).not.toContain("Firmware");
     expect(html).not.toContain("Backup");
+    expect(html).not.toContain("Certificate");
     expect(html).not.toContain("diagnostics");
   });
 
@@ -68,6 +69,7 @@ describe("settings page", () => {
     expect(html).toContain("Allow an older version");
     expect(html).toContain("Time zone (POSIX TZ)");
     expect(html).toContain("Export settings");
+    expect(html).toContain("<h2>Certificate</h2>");
     expect(html).toContain('href="#/diagnostics"');
   });
 });

@@ -3,6 +3,7 @@
 // Settings routes (users, own password, unit addresses) and the role matrix of the whole API.
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -273,6 +274,7 @@ class FakeDiagnostics final : public DiagnosticsHandler {
     std::snprintf(d.build.data(), d.build.size(), "%s", "0123456789abcdef");  // NOLINT
     d.largestFreeBlock = 65536;
     d.taskCount = 17;
+    d.ipv4 = 0xC0000214U;  // 192.0.2.20
     return d;
   }
   std::optional<CrashSummary> crash() override {
@@ -310,12 +312,13 @@ TEST_F(SettingsTest, DiagnosticsShowTheDeviceStateLogsAndTheLastCrash) {
 
   const auto info = call(Method::kGet, "/api/diag", admin);
   ASSERT_EQ(info.status, 200) << info.body;
-  EXPECT_EQ(info.body,
-            R"({"firmware":"0.0.1","build":"0123456789abcdef","partition":"ota_1",)"
-            R"("reset_reason":"software restart","uptime_s":123,"free_heap":200000,)"
-            R"("min_free_heap":190000,"largest_free_block":65536,"tasks":17,"rssi":-60,)"
-            R"("time_synced":true,"crash":{"task":"unit1","pc":"0x400d1234",)"
-            R"("backtrace":["0x400d1234","0x40081f00"],"backtrace_complete":true,"size":12345}})");
+  EXPECT_EQ(
+      info.body,
+      R"({"firmware":"0.0.1","build":"0123456789abcdef","partition":"ota_1",)"
+      R"("reset_reason":"software restart","uptime_s":123,"free_heap":200000,)"
+      R"("min_free_heap":190000,"largest_free_block":65536,"tasks":17,"rssi":-60,"ip":"192.0.2.20",)"
+      R"("time_synced":true,"crash":{"task":"unit1","pc":"0x400d1234",)"
+      R"("backtrace":["0x400d1234","0x40081f00"],"backtrace_complete":true,"size":12345}})");
 
   const auto logs = call(Method::kGet, "/api/diag/logs", admin);
   EXPECT_EQ(logs.status, 200);
@@ -327,6 +330,68 @@ TEST_F(SettingsTest, DiagnosticsShowTheDeviceStateLogsAndTheLastCrash) {
   EXPECT_NE(call(Method::kGet, "/api/diag", admin).body.find(R"("crash":null)"), std::string::npos);
   EXPECT_EQ(call(Method::kPost, "/api/diag/logs", admin).status, 405);
   EXPECT_EQ(call(Method::kGet, "/api/diag/other", admin).status, 404);
+}
+
+class FakeTls final : public TlsHandler {
+ public:
+  bool current(crypto::CertInfo& info) override {
+    info = crypto::CertInfo{};
+    std::snprintf(info.subject.data(), info.subject.size(), "%s", "CN=atrea.local");      // NOLINT
+    std::snprintf(info.issuer.data(), info.issuer.size(), "%s", issuer.c_str());          // NOLINT
+    std::snprintf(info.names.data(), info.names.size(), "%s", "atrea.local, 192.0.2.5");  // NOLINT
+    std::snprintf(info.notAfter.data(), info.notAfter.size(), "%s",
+                  "2029-04-07 00:00:00");  // NOLINT
+    info.selfSigned = issuer == "CN=atrea.local";
+    return true;
+  }
+  std::size_t csr(char* out, std::size_t capacity) override {
+    constexpr std::string_view kCsr = "-----BEGIN CERTIFICATE REQUEST-----\nMIIB\n";
+    std::memcpy(out, kCsr.data(), std::min(kCsr.size(), capacity));
+    return std::min(kCsr.size(), capacity);
+  }
+  crypto::CertProblem install(std::string_view pem) override {
+    if (pem.find("good") == std::string_view::npos) {
+      return crypto::CertProblem::kKeyMismatch;
+    }
+    issuer = "CN=Atrea local CA";
+    return crypto::CertProblem::kNone;
+  }
+  bool restoreSelfSigned() override {
+    issuer = "CN=atrea.local";
+    return true;
+  }
+  std::string issuer = "CN=atrea.local";
+};
+
+TEST_F(SettingsTest, CertificateRequestAndInstall) {
+  const std::string admin = loginCookie();
+  EXPECT_EQ(call(Method::kGet, "/api/tls", admin).status, 503);  // no handler yet
+  FakeTls tls;
+  api.setTls(&tls);
+
+  const auto info = call(Method::kGet, "/api/tls", admin);
+  ASSERT_EQ(info.status, 200);
+  EXPECT_NE(info.body.find(R"("self_signed":true)"), std::string::npos) << info.body;
+  EXPECT_NE(info.body.find(R"("names":"atrea.local, 192.0.2.5")"), std::string::npos);
+
+  const auto csr = call(Method::kGet, "/api/tls/csr", admin);
+  EXPECT_EQ(csr.status, 200);
+  EXPECT_EQ(csr.contentType, "application/pkcs10");
+  EXPECT_EQ(csr.body.rfind("-----BEGIN CERTIFICATE REQUEST-----", 0), 0U);
+
+  const auto refused = call(Method::kPut, "/api/tls/certificate", admin, "-----BEGIN bad");
+  EXPECT_EQ(refused.status, 400);
+  EXPECT_NE(refused.body.find("another key"), std::string::npos);
+  EXPECT_EQ(call(Method::kPut, "/api/tls/certificate", admin, "good", false).status, 403);  // CSRF
+  const auto installed = call(Method::kPut, "/api/tls/certificate", admin, "good");
+  EXPECT_EQ(installed.status, 202);
+  EXPECT_EQ(installed.body, R"({"restart_in_s":3})");
+  EXPECT_NE(call(Method::kGet, "/api/tls", admin).body.find(R"("self_signed":false)"),
+            std::string::npos);
+  EXPECT_EQ(call(Method::kDelete, "/api/tls/certificate", admin).status, 202);
+  EXPECT_EQ(tls.issuer, "CN=atrea.local");
+  EXPECT_EQ(call(Method::kPost, "/api/tls/csr", admin).status, 405);
+  EXPECT_EQ(call(Method::kGet, "/api/tls/other", admin).status, 404);
 }
 
 TEST(Timezone, AcceptsPosixTzStrings) {
@@ -408,6 +473,8 @@ constexpr Route kRoutes[] = {
 TEST_F(SettingsTest, RoleMatrix) {
   FakeDiagnostics diag;
   api.setDiagnostics(&diag);
+  FakeTls tls;
+  api.setTls(&tls);
   for (const Route& r : kRoutes) {
     SCOPED_TRACE(r.path);
     EXPECT_EQ(call(r.method, r.path, {}, r.body).status, 401);

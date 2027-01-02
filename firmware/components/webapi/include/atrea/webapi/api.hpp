@@ -11,6 +11,7 @@
 #include <optional>
 #include <string_view>
 
+#include "atrea/crypto/x509.hpp"
 #include "atrea/model/unit_state.hpp"
 #include "atrea/webapi/auth.hpp"
 #include "atrea/webapi/json.hpp"
@@ -141,6 +142,7 @@ struct DiagInfo {
   std::array<char, 17> build{};  // first 16 hex digits of the app's ELF SHA-256
   uint32_t largestFreeBlock = 0;
   uint32_t taskCount = 0;
+  uint32_t ipv4 = 0;  // station address, host byte order; 0 = not connected
 };
 
 /// Platform side of the diagnostics page.
@@ -159,6 +161,26 @@ class DiagnosticsHandler {
   virtual bool eraseCrash() = 0;
   /// Copies the newest log lines (text) into `out`; returns the byte count.
   virtual std::size_t copyLogs(char* out, std::size_t capacity) = 0;
+};
+
+/// Platform side of the HTTPS certificate (ADR-0013). The private key stays on the device.
+class TlsHandler {
+ public:
+  TlsHandler() = default;
+  virtual ~TlsHandler() = default;
+  TlsHandler(const TlsHandler&) = delete;
+  TlsHandler& operator=(const TlsHandler&) = delete;
+  TlsHandler(TlsHandler&&) = delete;
+  TlsHandler& operator=(TlsHandler&&) = delete;
+
+  /// The certificate in use.
+  [[nodiscard]] virtual bool current(crypto::CertInfo& info) = 0;
+  /// Writes a PEM certificate request for the device key; returns its length (0 on failure).
+  virtual std::size_t csr(char* out, std::size_t capacity) = 0;
+  /// Checks and stores a certificate; on success the controller restarts to use it.
+  [[nodiscard]] virtual crypto::CertProblem install(std::string_view pem) = 0;
+  /// Goes back to a self-signed certificate (same key); the controller restarts.
+  [[nodiscard]] virtual bool restoreSelfSigned() = 0;
 };
 
 inline constexpr std::string_view kSessionCookie = "sid";
@@ -188,6 +210,8 @@ class Api {
   void setSettings(SettingsHandler* handler) { settings_ = handler; }
   /// Enables the diagnostics routes. Without a handler they answer 503.
   void setDiagnostics(DiagnosticsHandler* handler) { diagnostics_ = handler; }
+  /// Enables the certificate routes. Without a handler they answer 503.
+  void setTls(TlsHandler* handler) { tls_ = handler; }
 
   /// Leaves setup mode (the Wi-Fi fallback closes when the home network connects).
   void disableSetup() { setup_.store(nullptr); }
@@ -232,6 +256,7 @@ class Api {
   void applySettings(const std::array<SetupUnit, kSetupUnitCount>& units, std::string_view timezone,
                      Response& res);
   void diagRoutes(const Request& req, std::string_view path, Response& res);
+  void tlsRoutes(const Request& req, std::string_view path, Response& res);
   /// Applies `change` to a copy of the accounts and keeps it only if it could be stored.
   template <typename Change>
   UserStore::Result commitUsers(Change change, Response& res);
@@ -245,6 +270,7 @@ class Api {
   std::atomic<bool> accountsExist_{false};
   SettingsHandler* settings_ = nullptr;
   DiagnosticsHandler* diagnostics_ = nullptr;
+  TlsHandler* tls_ = nullptr;
 };
 
 /// HTTP status line ("202 Accepted") for every status the API returns; nullptr for any other, so

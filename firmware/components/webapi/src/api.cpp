@@ -363,7 +363,8 @@ bool Api::settingsRoute(const Request& req, std::string_view path, const Session
   const bool usersPath = path == "/api/users" || path.substr(0, 11) == "/api/users/";
   const bool configPath = path.substr(0, 11) == "/api/config";
   const bool diagPath = path == "/api/diag" || path.substr(0, 10) == "/api/diag/";
-  if (usersPath || configPath || diagPath) {
+  const bool tlsPath = path == "/api/tls" || path.substr(0, 9) == "/api/tls/";
+  if (usersPath || configPath || diagPath || tlsPath) {
     if (session.role != Role::kAdmin) {
       problem(res, 403, "Admin role required");
       return true;
@@ -372,8 +373,10 @@ bool Api::settingsRoute(const Request& req, std::string_view path, const Session
       usersRoutes(req, path, session, res);
     } else if (configPath) {
       configPathRoutes(req, path, res);
-    } else {
+    } else if (diagPath) {
       diagRoutes(req, path, res);
+    } else {
+      tlsRoutes(req, path, res);
     }
     return true;
   }

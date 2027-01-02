@@ -4,7 +4,7 @@ import { useEffect, useState } from "preact/hooks";
 
 import { api, ApiError, downloadText, uploadFirmware } from "../api";
 import { validateNewPassword, validateTimezone, validateUnits, validateUsername } from "../setup-validation";
-import type { DeviceConfig, Me, Role, UserEntry } from "../types";
+import type { CertificateInfo, DeviceConfig, Me, Role, UserEntry } from "../types";
 
 const UNIT_NAMES = ["DUPLEX 280 ECV5", "DUPLEX 380 ECV5"] as const;
 const RESTART_RELOAD_MS = 15_000;
@@ -42,6 +42,7 @@ export function Settings({ me, onSignedOut }: { me: Me; onSignedOut: () => void 
           <Units />
           <Users me={me} onSignedOut={onSignedOut} />
           <Firmware />
+          <Certificate />
           <Backup />
           <section class="card">
             <h2>Diagnostics</h2>
@@ -630,6 +631,66 @@ function Backup() {
         />
       </label>
       <Status error={error} ok={ok} />
+    </section>
+  );
+}
+
+function Certificate() {
+  const [cert, setCert] = useState<CertificateInfo | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [restarting, setRestarting] = useState(false);
+
+  useEffect(() => {
+    api.certificate().then(setCert, (err: unknown) => setError(message(err)));
+  }, []);
+  useEffect(() => {
+    if (!restarting) return undefined;
+    const timer = setTimeout(() => location.reload(), RESTART_RELOAD_MS);
+    return () => clearTimeout(timer);
+  }, [restarting]);
+
+  const restore = async () => {
+    if (!confirm("Go back to a self-signed certificate? Browsers will warn again until you enroll a new one.")) return;
+    try {
+      await api.restoreSelfSigned();
+      setRestarting(true);
+    } catch (err) {
+      setError(message(err));
+    }
+  };
+
+  return (
+    <section class="card">
+      <h2>Certificate</h2>
+      {restarting ? (
+        <p role="status">Restarting with a self-signed certificate; this page reloads in a few seconds.</p>
+      ) : cert === null ? (
+        error ? <Status error={error} ok={null} /> : <p class="muted">Loading…</p>
+      ) : (
+        <>
+          <p>
+            {cert.self_signed
+              ? "Self-signed: browsers show a warning. Use tools/local-ca to give the controller a trusted certificate (see the user guide)."
+              : `Issued by your local CA (${cert.issuer.replace(/^CN=/, "").split(",")[0]}).`}
+          </p>
+          <dl class="rows">
+            <div class="row">
+              <dt>Names</dt>
+              <dd>{cert.names}</dd>
+            </div>
+            <div class="row">
+              <dt>Valid until</dt>
+              <dd>{cert.not_after} UTC</dd>
+            </div>
+          </dl>
+          <p class="muted small mono">SHA-256 fingerprint: {cert.fingerprint}</p>
+          {!cert.self_signed && (
+            <button type="button" class="link danger" onClick={() => void restore()}>
+              Use a self-signed certificate again
+            </button>
+          )}
+        </>
+      )}
     </section>
   );
 }

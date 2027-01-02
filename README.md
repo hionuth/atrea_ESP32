@@ -23,6 +23,9 @@ Tailscale setup.
 
 ## Documentation
 
+**Using the controller:** see the [user guide](docs/user-guide.md) (setup, the app, a trusted
+certificate, remote access with Tailscale, updates, troubleshooting).
+
 All design documentation lives in [`docs/`](docs/README.md):
 
 - [Requirements](docs/01-requirements.md)

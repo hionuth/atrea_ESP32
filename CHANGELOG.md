@@ -59,6 +59,15 @@ All notable changes are recorded here. The format follows
   Wi-Fi signal, the newest ~100 log lines from RAM, and the last crash (task, PC, backtrace) with
   download and delete of the core dump. API: `/api/diag`, `/api/diag/logs`, `/api/diag/coredump`,
   `/api/config/export`, `/api/config/import`.
+- Trusted HTTPS certificate (M3, ADR-0013): `tools/local-ca` creates a small CA on your computer,
+  name-constrained to `atrea.local` and private addresses, and `local_ca.py enroll` gives the
+  controller a certificate for its own key (the key never leaves it): request from
+  `/api/tls/csr`, certificate installed with `PUT /api/tls/certificate` after checks (same key,
+  names atrea.local, not a CA, server use). Settings → Certificate shows it and can go back to
+  self-signed. The diagnostics page shows the controller's IP address.
+- `docs/user-guide.md`: setup, everyday use, the light, trusting the certificate on Android,
+  iPhone, Mac and Windows, home-screen app, remote access through a Tailscale subnet router,
+  settings, updates, troubleshooting and factory reset.
 
 ### Fixed
 

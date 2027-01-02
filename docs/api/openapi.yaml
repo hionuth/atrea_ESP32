@@ -408,6 +408,93 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "503": { $ref: "#/components/responses/Unavailable" }
 
+  /api/tls:
+    get:
+      tags: [settings]
+      summary: The HTTPS certificate in use (admin)
+      responses:
+        "200":
+          description: Certificate details.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [subject, issuer, self_signed, not_before, not_after, names, fingerprint]
+                properties:
+                  subject: { type: string }
+                  issuer: { type: string }
+                  self_signed: { type: boolean }
+                  not_before: { type: string, description: "UTC, YYYY-MM-DD HH:MM:SS" }
+                  not_after: { type: string, description: "UTC, YYYY-MM-DD HH:MM:SS" }
+                  names: { type: string, examples: ["atrea.local, 10.0.0.20"] }
+                  fingerprint: { type: string, description: SHA-256 of the DER certificate. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/tls/csr:
+    get:
+      tags: [settings]
+      summary: Certificate request for the controller's key (admin)
+      description: |
+        PEM PKCS#10 request, CN and DNS name atrea.local plus the current IPv4 address. The
+        private key stays on the controller (ADR-0013).
+      responses:
+        "200":
+          description: The request.
+          content:
+            application/pkcs10: { schema: { type: string } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/tls/certificate:
+    put:
+      tags: [settings]
+      summary: Install a certificate for the controller's key (admin)
+      description: |
+        PEM certificate, e.g. from tools/local-ca. It must be for the controller's key, name
+        atrea.local, not be a CA, and allow serverAuth if it has an extended key usage. The
+        controller restarts about 3 s later to use it.
+      parameters: [{ $ref: "#/components/parameters/Csrf" }]
+      requestBody:
+        required: true
+        content:
+          application/x-pem-file: { schema: { type: string } }
+      responses:
+        "202":
+          description: Stored; restarting.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [restart_in_s]
+                properties:
+                  restart_in_s: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    delete:
+      tags: [settings]
+      summary: Go back to a self-signed certificate (admin)
+      description: Same key, new self-signed certificate; the controller restarts about 3 s later.
+      parameters: [{ $ref: "#/components/parameters/Csrf" }]
+      responses:
+        "202":
+          description: Stored; restarting.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [restart_in_s]
+                properties:
+                  restart_in_s: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/ServerError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
   /api/ota:
     post:
       tags: [settings]
@@ -694,7 +781,7 @@ components:
     Diagnostics:
       type: object
       required: [firmware, build, partition, reset_reason, uptime_s, free_heap, min_free_heap,
-                 largest_free_block, tasks, rssi, time_synced, crash]
+                 largest_free_block, tasks, rssi, ip, time_synced, crash]
       properties:
         firmware: { type: string }
         build: { type: string, description: First 16 hex digits of the app ELF SHA-256. }
@@ -706,6 +793,7 @@ components:
         largest_free_block: { type: integer }
         tasks: { type: integer }
         rssi: { type: integer }
+        ip: { type: [string, "null"], description: The controller's IPv4 address on the home network. }
         time_synced: { type: boolean }
         crash:
           type: [object, "null"]

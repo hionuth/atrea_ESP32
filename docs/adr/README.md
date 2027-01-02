@@ -17,3 +17,4 @@ edited after it is accepted. A later ADR supersedes it instead.
 | [0010](0010-nvs-encryption-with-flash-encryption.md) | NVS encryption comes with flash encryption (L2) | Accepted |
 | [0011](0011-setup-access-point-with-button-confirmation.md) | First-time setup through an open access point confirmed by the button | Accepted |
 | [0012](0012-signed-ota-without-secure-boot.md) | Signed over-the-air updates without secure boot | Accepted |
+| [0013](0013-local-ca-for-the-https-certificate.md) | A local CA on the owner's computer for the HTTPS certificate | Accepted |
