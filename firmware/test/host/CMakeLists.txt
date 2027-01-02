@@ -80,6 +80,8 @@ add_executable(core_tests
     rd5/alarms_test.cpp
     rd5/registers_test.cpp
     rd5/temperature_test.cpp
+    schedule/program_test.cpp
+    schedule/unit_scheduler_test.cpp
 )
 target_link_libraries(core_tests PRIVATE atrea_core GTest::gtest_main)
 target_compile_options(core_tests PRIVATE -Wall -Wextra -Werror)
@@ -93,6 +95,7 @@ add_executable(webapi_tests
     webapi/json_test.cpp
     webapi/ota_test.cpp
     webapi/settings_test.cpp
+    webapi/schedule_api_test.cpp
     webapi/setup_test.cpp
     webapi/webui_test.cpp
     webapi/x509_test.cpp

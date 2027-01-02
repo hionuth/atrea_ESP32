@@ -9,7 +9,7 @@ import type { ControlSource, Job, Unit } from "../types";
 
 const POLL_MS = 2000;
 export const DURATIONS: readonly { minutes: number; label: string }[] = [
-  { minutes: 0, label: "Until the schedule's next step" },
+  { minutes: 0, label: "Until the next switch point" },
   { minutes: 30, label: "For 30 minutes" },
   { minutes: 60, label: "For 1 hour" },
   { minutes: 120, label: "For 2 hours" },
@@ -90,6 +90,8 @@ export function Controls({ unit }: { unit: Unit }) {
     }
   };
 
+  // Mode A: the controller's programme returns after a timed change; Mode B: the unit's schedule.
+  const timed = (parameter: "power" | "mode") => unit.controller_schedule || c?.sources[parameter] !== "manual";
   const p = controls.power;
   return (
     <section class="card form controls">
@@ -116,7 +118,7 @@ export function Controls({ unit }: { unit: Unit }) {
                 }}
               />
             </label>
-            {c?.sources.power !== "manual" && (
+            {(unit.controller_schedule || c?.sources.power !== "manual") && (
               <DurationPicker value={powerDuration} onChange={setPowerDuration} disabled={running} />
             )}
             <button
@@ -124,7 +126,7 @@ export function Controls({ unit }: { unit: Unit }) {
               disabled={running}
               onClick={() =>
                 void send("power", () =>
-                  api.setPower(unit.id, power, c?.sources.power === "manual" ? 0 : powerDuration),
+                  api.setPower(unit.id, power, timed("power") ? powerDuration : 0),
                 )
               }
             >
@@ -133,7 +135,7 @@ export function Controls({ unit }: { unit: Unit }) {
           </>
         ) : (
           <>
-          {c?.sources.power !== "manual" && (
+          {(unit.controller_schedule || c?.sources.power !== "manual") && (
             <DurationPicker value={powerDuration} onChange={setPowerDuration} disabled={running} />
           )}
           <div class="buttons">
@@ -145,7 +147,7 @@ export function Controls({ unit }: { unit: Unit }) {
                 class={c?.power === level ? "selected" : ""}
                 onClick={() =>
                   void send("power", () =>
-                    api.setPower(unit.id, level, c?.sources.power === "manual" ? 0 : powerDuration),
+                    api.setPower(unit.id, level, timed("power") ? powerDuration : 0),
                   )
                 }
               >
@@ -155,7 +157,7 @@ export function Controls({ unit }: { unit: Unit }) {
           </div>
           </>
         )}
-        {c && <SourceLine unit={unit} parameter="power" running={running} send={send} />}
+        {c && !unit.controller_schedule && <SourceLine unit={unit} parameter="power" running={running} send={send} />}
       </div>
 
       <div>
@@ -170,19 +172,19 @@ export function Controls({ unit }: { unit: Unit }) {
             ))}
           </select>
         </label>
-        {c?.sources.mode !== "manual" && (
+        {(unit.controller_schedule || c?.sources.mode !== "manual") && (
           <DurationPicker value={modeDuration} onChange={setModeDuration} disabled={running} />
         )}
         <button
           type="button"
           disabled={running}
           onClick={() =>
-            void send("mode", () => api.setMode(unit.id, mode, c?.sources.mode === "manual" ? 0 : modeDuration))
+            void send("mode", () => api.setMode(unit.id, mode, timed("mode") ? modeDuration : 0))
           }
         >
           Set mode
         </button>
-        {c && <SourceLine unit={unit} parameter="mode" running={running} send={send} />}
+        {c && !unit.controller_schedule && <SourceLine unit={unit} parameter="mode" running={running} send={send} />}
       </div>
 
       <div>
@@ -224,8 +226,14 @@ export function Controls({ unit }: { unit: Unit }) {
         </p>
       )}
       <p class="muted small">
-        With <strong>Schedule</strong>, a change lasts until the schedule's next step. <strong>Manual</strong> keeps it
-        until you change it again.
+        {unit.controller_schedule ? (
+          <>This controller runs the programme: a change lasts until the next switch point, or for the time you choose.</>
+        ) : (
+          <>
+            With <strong>Schedule</strong>, a change lasts until the schedule's next step. <strong>Manual</strong> keeps
+            it until you change it again.
+          </>
+        )}
       </p>
     </section>
   );

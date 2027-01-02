@@ -24,6 +24,7 @@ export function makeUnit(overrides: Partial<Unit> = {}): Unit {
     config: { fan_control: "direct-speed", bypass_fitted: true, circulation_damper: false, filter_period_days: 180 },
     controls: { enabled: true, power: { kind: "percent", min: 12, max: 100 }, modes: ["off", "automatic", "ventilation"] },
     host: "192.0.2.10",
+    controller_schedule: false,
     overrides: { power: null, mode: null },
     clock_drift_s: 4,
     alarms: [],

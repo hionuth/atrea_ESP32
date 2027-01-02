@@ -30,12 +30,14 @@ class FakeSettings final : public SettingsHandler {
     s.units = units;
     s.timezone = timezone;
     s.controlEnabled = controlEnabled;
+    s.scheduleMode = scheduleMode;
     return s;
   }
   bool saveSettings(const DeviceSettings& d) override {
     units = d.units;
     timezone = d.timezone;
     controlEnabled = d.controlEnabled;
+    scheduleMode = d.scheduleMode;
     ++unitSaves;
     return !failSaves;
   }
@@ -43,6 +45,7 @@ class FakeSettings final : public SettingsHandler {
   std::array<SetupUnit, kSetupUnitCount> units{};
   std::array<char, 48> timezone{'E', 'E', 'T', '-', '2'};
   bool controlEnabled = false;
+  DeviceSettings::ScheduleMode scheduleMode = DeviceSettings::ScheduleMode::kUnit;
   int accountSaves = 0;
   int unitSaves = 0;
   bool failSaves = false;
@@ -255,17 +258,29 @@ TEST_F(SettingsTest, ControlIsSwitchedOnExplicitlyAndNeverByAnImport) {
   EXPECT_FALSE(settings.controlEnabled);  // an import never switches control on
 }
 
-TEST_F(SettingsTest, OnlyTheUnitsCanRunTheScheduleForNow) {
+TEST_F(SettingsTest, TheControllerRunsTheScheduleOnlyWithControl) {
   const std::string admin = loginCookie();
   constexpr const char* kUnits = R"("units":[{"host":"192.0.2.10"},{"host":""}])";
+  const auto refused = call(Method::kPut, "/api/config", admin,
+                            std::string("{") + kUnits + R"(,"schedule_mode":"controller"})");
+  EXPECT_EQ(refused.status, 400);  // control is off
+  EXPECT_NE(refused.body.find("allow control first"), std::string::npos);
+  EXPECT_EQ(
+      call(Method::kPut, "/api/config", admin,
+           std::string("{") + kUnits + R"(,"control_enabled":true,"schedule_mode":"controller"})")
+          .status,
+      202);
+  EXPECT_EQ(settings.scheduleMode, DeviceSettings::ScheduleMode::kController);
   EXPECT_EQ(call(Method::kPut, "/api/config", admin,
-                 std::string("{") + kUnits + R"(,"schedule_mode":"unit"})")
+                 std::string("{") + kUnits + R"(,"schedule_mode":"sometimes"})")
+                .status,
+            400);
+  // Switching control off also ends Mode A.
+  EXPECT_EQ(call(Method::kPut, "/api/config", admin,
+                 std::string("{") + kUnits + R"(,"control_enabled":false})")
                 .status,
             202);
-  const auto a = call(Method::kPut, "/api/config", admin,
-                      std::string("{") + kUnits + R"(,"schedule_mode":"controller"})");
-  EXPECT_EQ(a.status, 400);  // Mode A comes with M6
-  EXPECT_NE(a.body.find("only"), std::string::npos);
+  EXPECT_EQ(settings.scheduleMode, DeviceSettings::ScheduleMode::kUnit);
 }
 
 TEST_F(SettingsTest, ExportsAndImportsTheConfiguration) {

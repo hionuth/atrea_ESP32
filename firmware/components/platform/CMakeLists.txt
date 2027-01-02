@@ -9,6 +9,7 @@ idf_component_register(
         "src/control_service.cpp"
         "src/diagnostics.cpp"
         "src/ota_update.cpp"
+        "src/schedule_service.cpp"
         "src/state_store.cpp"
         "src/status_led.cpp"
         "src/time_sync.cpp"

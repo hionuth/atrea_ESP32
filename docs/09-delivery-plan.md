@@ -168,7 +168,7 @@ Acceptance:
 
 - [ ] Temporary override ends at the unit's next interval (or at the ESP32 expiry), confirmed on a real unit.
 
-## M6 — Schedule Mode A, release v1.3 (L) → **Phase 3 complete**
+## M6 — Schedule Mode A, release v1.3 (L) → **Phase 3 complete** — *done on the simulator; real-unit run pending*
 
 Deliverables:
 
@@ -180,9 +180,11 @@ Deliverables:
 
 Acceptance:
 
-- [ ] Covers F3.1–F3.4.
-- [ ] Simulated 14-day run (accelerated clock, against `rd5-sim`) with the writes matching the
-      expected trace, including a DST change and an ESP32 reboot mid-day.
+- [x] Covers F3.1–F3.4.
+- [x] Simulated 14-day run (accelerated clock) with the writes matching the expected trace,
+      including DST changes and a reboot mid-day (`UnitScheduler.TwoWeekRunMatchesTheProgramme`,
+      `DaylightSavingChangesApplyEachPointOnce`; host test against a fake RD5 rather than
+      `rd5-sim`, whose clock can't be driven from the firmware's side).
 - [ ] 7-day real-world run in Mode A with no missed switch points, and the write budget well
       below its limit.
 

@@ -419,9 +419,16 @@ void Api::configRoutes(const Request& req, Response& res) {
     std::memcpy(tz.data(), timezone->data(), std::min(timezone->size(), tz.size() - 1));
   }
   const cJSON* mode = cJSON_GetObjectItemCaseSensitive(root, "schedule_mode");
-  const bool modeGiven = mode != nullptr;
-  const bool modeIsUnit = cJSON_IsString(mode) != 0 && mode->valuestring != nullptr &&
-                          std::string_view(mode->valuestring) == "unit";
+  std::optional<DeviceSettings::ScheduleMode> scheduleMode;
+  bool modeValid = mode == nullptr;
+  if (cJSON_IsString(mode) != 0 && mode->valuestring != nullptr) {
+    const std::string_view m = mode->valuestring;
+    modeValid = m == "unit" || m == "controller";
+    if (modeValid) {
+      scheduleMode = m == "unit" ? DeviceSettings::ScheduleMode::kUnit
+                                 : DeviceSettings::ScheduleMode::kController;
+    }
+  }
   const cJSON* control = cJSON_GetObjectItemCaseSensitive(root, "control_enabled");
   const bool controlValid = control == nullptr || cJSON_IsBool(control) != 0;
   const std::optional<bool> controlEnabled = control != nullptr && controlValid
@@ -438,22 +445,33 @@ void Api::configRoutes(const Request& req, Response& res) {
     problem(res, 400, "Invalid settings", "control_enabled must be true or false");
     return;
   }
-  if (modeGiven && !modeIsUnit) {
-    // Mode A (the controller runs the programme) arrives with M6.
-    problem(res, 400, "Invalid settings",
-            "schedule_mode: only \"unit\" (the units run their own schedule) is available yet");
+  if (!modeValid) {
+    problem(res, 400, "Invalid settings", R"(schedule_mode is "unit" or "controller")");
     return;
   }
-  applySettings(parsed.config.units, tz.data(), res, controlEnabled);
+  if (scheduleMode == DeviceSettings::ScheduleMode::kController &&
+      !controlEnabled.value_or(settings_->current().controlEnabled)) {
+    problem(res, 400, "Invalid settings",
+            "the controller writes to the units to run the schedule: allow control first");
+    return;
+  }
+  applySettings(parsed.config.units, tz.data(), res, controlEnabled, scheduleMode);
 }
 
 void Api::applySettings(const std::array<SetupUnit, kSetupUnitCount>& units,
                         std::string_view timezone, Response& res,
-                        std::optional<bool> controlEnabled) {
+                        std::optional<bool> controlEnabled,
+                        std::optional<DeviceSettings::ScheduleMode> scheduleMode) {
   DeviceSettings next = settings_->current();
   next.units = units;
   if (controlEnabled) {  // not given (or an import): keep the current setting
     next.controlEnabled = *controlEnabled;
+  }
+  if (scheduleMode) {
+    next.scheduleMode = *scheduleMode;
+  }
+  if (!next.controlEnabled) {
+    next.scheduleMode = DeviceSettings::ScheduleMode::kUnit;  // Mode A needs control
   }
   if (!timezone.empty()) {  // not given: keep the current one
     next.timezone.fill('\0');

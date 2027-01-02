@@ -114,7 +114,8 @@ void writeControls(JsonWriter& json, const UnitView& u) {
 // Mode B1 (M5): the unit's address (its web interface edits the programme), timed changes and
 // how far its clock is off.
 void writeSchedule(JsonWriter& json, const UnitView& u) {
-  json.key("host").string(u.host).key("overrides").beginObject();
+  json.key("host").string(u.host).key("controller_schedule").boolean(u.controllerSchedule);
+  json.key("overrides").beginObject();
   for (std::size_t i = 0; i < u.overrideRemainingS.size(); ++i) {
     json.key(i == 0 ? "power" : "mode");
     if (u.overrideRemainingS.at(i) > 0) {

@@ -50,7 +50,7 @@
 | POST | `/api/units/{id}/filter-reset` | admin | Write `C10007` |
 | POST | `/api/units/{id}/alarm-reset` | admin | Write `C10005` |
 | GET | `/api/jobs/{id}` | viewer | A control job's state: running, succeeded, failed, rejected (with the reason) |
-| GET/PUT | `/api/schedule` | viewer/admin | Schedule config, see [05](05-scheduling.md) (phase 3) |
+| GET/PUT | `/api/schedule` | viewer/admin | Mode A programmes and each unit's scheduler status (M6), see [05](05-scheduling.md) |
 | POST | `/api/schedule/override` | admin | Timed override |
 | GET | `/api/audit` | admin | Audit log: the newest control actions (who, unit, old → new, result) |
 | GET/PUT | `/api/config` | admin | Device config: Wi-Fi network name (read-only), unit addresses and time zone; a change restarts the controller |

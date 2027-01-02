@@ -171,14 +171,29 @@ TEST_F(ControlApiTest, UnitJsonShowsTimersClockDriftAndAddress) {
   data.units[0].overrideRemainingS = {1790, 0};
   data.units[0].clockDriftS = -300;
   const auto body = call(Method::kGet, "/api/units/1", admin).body;
-  EXPECT_NE(body.find(R"("host":"192.0.2.10","overrides":{"power":1790,"mode":null},)"
-                      R"("clock_drift_s":-300)"),
-            std::string::npos)
+  EXPECT_NE(
+      body.find(
+          R"("host":"192.0.2.10","controller_schedule":false,"overrides":{"power":1790,"mode":null},)"
+          R"("clock_drift_s":-300)"),
+      std::string::npos)
       << body;
   EXPECT_NE(call(Method::kGet, "/api/units/2", admin).body.find(R"("clock_drift_s":null)"),
             std::string::npos);
   EXPECT_NE(call(Method::kGet, "/api/health", admin).body.find(R"("schedule_mode":"unit")"),
             std::string::npos);
+}
+
+TEST_F(ControlApiTest, InModeATheControllerOwnsTheSources) {
+  const std::string admin = loginCookie();
+  data.units[0].controllerSchedule = true;  // units are on Manual, held by the controller
+  EXPECT_EQ(call(Method::kPost, "/api/units/1/control-source", admin,
+                 R"({"parameter":"power","source":"schedule"})")
+                .status,
+            409);
+  // A timed change is fine on Manual here: the controller's programme returns afterwards.
+  EXPECT_EQ(
+      call(Method::kPost, "/api/units/1/power", admin, R"({"value":60,"duration_min":30})").status,
+      202);
 }
 
 TEST_F(ControlApiTest, OneChangeAtATimePerUnit) {

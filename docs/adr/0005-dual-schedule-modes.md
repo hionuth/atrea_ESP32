@@ -44,3 +44,8 @@ Default after phase 3 install: Mode B (no change to how the units behave today).
 - Mode A depends on correct time (SNTP). Without it, no schedule writes happen.
 - B2 may never ship. If so, the units' programmes are still edited in the Atrea UI, and the ESP32
   UI links there.
+
+## Status (2027-01-02)
+
+Mode A (M6) and Mode B1 (M5) are implemented; Mode B is the default. Switching to Mode A needs
+"Allow control" and asks for confirmation; leaving it hands control back to the units' programmes.

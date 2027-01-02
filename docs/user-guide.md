@@ -93,6 +93,26 @@ its control panel; the controller doesn't change them.
 The unit's clock decides when the programme switches. If it is more than 2 minutes off, the card
 says so: set the clock on the unit's control panel.
 
+### Letting this controller run the schedule
+
+Instead of the units' own programmes, the controller can run the weekly programmes (Settings →
+**Schedule** → **This controller**; it needs "Allow control"). Edit them on the **Schedule** page
+(top right):
+
+- For each unit, a **heating season** and a **non-heating season** week programme. Each day has up
+  to 8 switch points (time, power, mode); a switch point stays in force until the next one, and a
+  day without switch points continues the day before.
+- **Copy to weekdays / all days**, **copy to the other season**, **copy to the other unit** save
+  typing.
+- **Season:** the unit's own season (it can switch by outdoor temperature), one chosen by hand,
+  or by date (for example 1 October to 30 April).
+- A change made on a unit's panel lasts until the next switch point. A change made in the app
+  also lasts until the next switch point, or for the time you choose under **How long**.
+- Without internet time (clock not synced) the controller doesn't switch anything; the units keep
+  their last values. If the controller is off, the units keep their last values until it's back.
+
+Switching back to **The units** hands control back to their own programmes.
+
 ## Changing the units
 
 Admins can change the units from the unit page, once control is switched on.

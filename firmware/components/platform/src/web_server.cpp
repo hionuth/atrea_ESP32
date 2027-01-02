@@ -14,6 +14,7 @@
 #include "atrea/platform/control_service.hpp"
 #include "atrea/platform/diagnostics.hpp"
 #include "atrea/platform/ota_update.hpp"
+#include "atrea/platform/schedule_service.hpp"
 #include "atrea/platform/state_store.hpp"
 #include "atrea/platform/time_sync.hpp"
 #include "atrea/platform/tls_identity.hpp"
@@ -90,6 +91,7 @@ class PlatformData final : public webapi::DataSource {
           until != 0 && left > 0 ? (static_cast<uint32_t>(left) + 999U) / 1000U : 0;
     }
     v.clockDriftS = clockDrift(snap.state, v.nowMs);
+    v.controllerSchedule = controllerRunsUnit(index);
     return v;
   }
   [[nodiscard]] webapi::HealthView health() const override {
@@ -166,8 +168,10 @@ class PlatformSettings final : public webapi::SettingsHandler {
                settings.controlEnabled ? "ENABLED" : "switched off");
     }
     config.controlEnabled = settings.controlEnabled;
-    config.scheduleMode =
+    const uint8_t mode =
         settings.scheduleMode == webapi::DeviceSettings::ScheduleMode::kController ? 1 : 0;
+    scheduleModeChanging(config.scheduleMode == 1, mode == 1);
+    config.scheduleMode = mode;
     if (saveConfig(config) != ESP_OK) {
       return false;
     }
@@ -657,6 +661,7 @@ esp_err_t initWebServer(const DeviceConfig& config) {
   server.api.setDiagnostics(&diagnostics());
   server.api.setTls(&server.tlsHandler);
   server.api.setControl(&controlHandler());
+  server.api.setSchedule(&scheduleHandler());
   return loadOrCreateTlsIdentity(server.tls) ? ESP_OK : ESP_FAIL;
 }
 

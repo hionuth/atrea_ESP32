@@ -9,6 +9,7 @@ import type {
   Job,
   Me,
   Role,
+  ScheduleConfig,
   SetupConfirmation,
   SetupRequest,
   SetupSaved,
@@ -124,8 +125,18 @@ export const api = {
   changeOwnPassword: (current: string, next: string) =>
     request<undefined>("PUT", "/api/users/me/password", { current, new: next }),
   config: () => request<DeviceConfig>("GET", "/api/config"),
-  saveSettings: (units: { host: string; port: number }[], timezone: string, controlEnabled: boolean) =>
-    request<{ restart_in_s: number }>("PUT", "/api/config", { units, timezone, control_enabled: controlEnabled }),
+  saveSettings: (
+    units: { host: string; port: number }[],
+    timezone: string,
+    controlEnabled: boolean,
+    scheduleMode?: "unit" | "controller",
+  ) =>
+    request<{ restart_in_s: number }>("PUT", "/api/config", {
+      units,
+      timezone,
+      control_enabled: controlEnabled,
+      ...(scheduleMode ? { schedule_mode: scheduleMode } : {}),
+    }),
   exportConfig: () => request<Record<string, unknown>>("GET", "/api/config/export"),
   importConfig: (config: unknown) => request<{ restart_in_s: number }>("POST", "/api/config/import", config),
   diagnostics: () => request<Diagnostics>("GET", "/api/diag"),
@@ -147,6 +158,12 @@ export const api = {
   resetFilter: (unitId: number) => request<ControlReply>("POST", `/api/units/${unitId}/filter-reset`, {}),
   resetAlarms: (unitId: number) => request<ControlReply>("POST", `/api/units/${unitId}/alarm-reset`, {}),
   job: (id: number) => request<Job>("GET", `/api/jobs/${id}`),
+  schedule: () => request<ScheduleConfig>("GET", "/api/schedule"),
+  saveSchedule: (config: ScheduleConfig) => {
+    // Send only what the controller stores (not the status).
+    const body = { ...config, units: config.units.map((u) => ({ enabled: u.enabled, programs: u.programs })) };
+    return request<ScheduleConfig>("PUT", "/api/schedule", body);
+  },
   audit: async () => (await request<{ entries: AuditEntry[] }>("GET", "/api/audit")).entries,
   restoreSelfSigned: () => request<{ restart_in_s: number }>("DELETE", "/api/tls/certificate"),
 };

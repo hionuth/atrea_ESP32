@@ -3,11 +3,14 @@
 
 #include <array>
 #include <atomic>
+#include <ctime>
 #include <optional>
 
 #include "atrea/app/unit_monitor.hpp"
 #include "atrea/platform/control_service.hpp"
+#include "atrea/platform/schedule_service.hpp"
 #include "atrea/platform/state_store.hpp"
+#include "atrea/platform/time_sync.hpp"
 #include "atrea/platform/wifi.hpp"
 #include "atrea/transport/modbus_tcp_client.hpp"
 #include "esp_log.h"
@@ -21,6 +24,22 @@ namespace {
 
 constexpr const char* kTag = "unit";
 constexpr uint32_t kStackBytes = 6144;
+constexpr uint32_t kScheduleJobIds = 0xC000'0000U;  // the monitor's own timers use 0x8000'0000+
+constexpr uint32_t kHandBackJobIds = 0xE000'0000U;
+constexpr char kHandBackUser[] = "hand-back";  // NOLINT(cppcoreguidelines-avoid-c-arrays)
+
+// Local wall-clock time (the time zone from the settings), for the Mode A programmes.
+schedule::LocalTime localNow() {
+  const std::time_t t = std::time(nullptr);
+  std::tm l{};
+  localtime_r(&t, &l);
+  schedule::LocalTime now;
+  now.clock = {static_cast<uint16_t>(l.tm_year + 1900), static_cast<uint8_t>(l.tm_mon + 1),
+               static_cast<uint8_t>(l.tm_mday),         static_cast<uint8_t>(l.tm_hour),
+               static_cast<uint8_t>(l.tm_min),          static_cast<uint8_t>(l.tm_sec)};
+  now.weekday = static_cast<uint8_t>((l.tm_wday + 6) % 7);  // tm: 0 = Sunday; ours: 0 = Monday
+  return now;
+}
 
 struct Runtime {
   Runtime(const UnitConfig& cfg, uint32_t spacingMs)
@@ -31,11 +50,60 @@ struct Runtime {
   TaskHandle_t task = nullptr;
   std::atomic<bool> stop{false};
   std::atomic<bool> stopped{false};
+  // Mode A (M6)
+  schedule::UnitScheduler scheduler;
+  schedule::ScheduleConfig schedule;  // this task's copy of the programmes
+  uint32_t scheduleVersion = 0;
+  uint32_t nextScheduleJob = kScheduleJobIds;
+  uint32_t handBackJob = 0;  // the hand-back job in progress
+  uint32_t nextHandBackJob = kHandBackJobIds;
+  uint32_t handBackRetryMs = 0;
+  uint8_t handBackStep = 0;  // 0 power, 1 mode
+  uint32_t lastStatusMs = 0;
 };
 
 std::array<std::optional<Runtime>, kUnitCount> g_runtime;
 
 uint32_t nowMs() { return static_cast<uint32_t>(esp_timer_get_time() / 1000); }
+
+// Mode A: the unit's programme, and handing control back to the unit's own schedule.
+void runSchedule(Runtime& rt) {
+  const uint32_t now = nowMs();
+  if (const uint32_t v = scheduleVersion(); v != rt.scheduleVersion) {
+    copySchedule(rt.schedule);
+    rt.scheduleVersion = v;
+    rt.scheduler.configChanged();
+  }
+  const bool idle = rt.monitor.job().state != policy::JobState::kRunning;
+  const auto& state = rt.monitor.state();
+  schedule::UnitScheduler::Inputs in;
+  in.config = &rt.schedule;
+  in.unit = rt.index;
+  in.controllerMode = controllerMode();
+  in.clockSynced = timeSynced();
+  in.now = in.clockSynced ? localNow() : schedule::LocalTime{};
+  in.state = &state;
+  in.nowMs = now;
+  in.jobIdle = idle;
+  if (const auto request = rt.scheduler.tick(in)) {
+    rt.monitor.submit(rt.nextScheduleJob++, *request, schedule::kSchedulerUser.data(), now);
+  } else if (idle && rt.handBackJob == 0 && controlEnabled() && handBackPending(rt.index) &&
+             state.link.online && state.hasData(poll::BatchId::kConfig) &&
+             state.hasData(poll::BatchId::kCoilConfig) &&
+             state.hasData(poll::BatchId::kCirculationDamper) &&
+             static_cast<int32_t>(now - rt.handBackRetryMs) >= 0) {
+    // (after the configuration is read: the policy would refuse the write before that)
+    const policy::ControlRequest back{
+        policy::Action::kSetSource, 1,
+        rt.handBackStep == 0 ? policy::Parameter::kPower : policy::Parameter::kMode, 0};
+    rt.handBackJob = rt.nextHandBackJob++;
+    rt.monitor.submit(rt.handBackJob, back, kHandBackUser, now);
+  }
+  if (now - rt.lastStatusMs >= 2000U) {
+    rt.lastStatusMs = now;
+    publishScheduleStatus(rt.index, rt.scheduler.status(in));
+  }
+}
 
 void run(void* arg) {
   auto& rt = *static_cast<Runtime*>(arg);
@@ -66,7 +134,20 @@ void run(void* arg) {
       reportJob(rt.index, job);
       reportedJob = job.id;
       reportedState = job.state;
+      if (job.finished()) {
+        rt.scheduler.onJobFinished(job);
+        if (job.id == rt.handBackJob) {
+          rt.handBackJob = 0;
+          if (job.state != policy::JobState::kSucceeded) {
+            rt.handBackRetryMs = nowMs() + 60'000U;  // try again in a minute
+          } else if (++rt.handBackStep == 2) {
+            rt.handBackStep = 0;
+            handBackDone(rt.index);
+          }
+        }
+      }
     }
+    runSchedule(rt);
     const uint32_t now = nowMs();
     std::array<uint32_t, 2> until{};
     for (std::size_t p = 0; p < until.size(); ++p) {

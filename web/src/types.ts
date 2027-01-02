@@ -49,6 +49,8 @@ export interface Unit {
   controls: UnitControls | null;
   /** The unit's address, for the link to its own web interface (where the programme is edited). */
   host: string;
+  /** Mode A (M6): this controller runs the unit's weekly programme. */
+  controller_schedule: boolean;
   /** Seconds until a timed change is handed back to the schedule (M5); null = none. */
   overrides: { power: number | null; mode: number | null };
   /** Unit clock minus the controller's time, in seconds; null if unknown. */
@@ -180,4 +182,39 @@ export interface CertificateInfo {
   not_after: string;
   names: string;
   fingerprint: string;
+}
+
+/** Mode A programmes (M6). A switch point is ["HH:MM", power, mode number]. */
+export type SwitchPoint = [string, number, number];
+export type WeekProgram = SwitchPoint[][]; // 7 days, Monday first
+
+export interface PointStatus {
+  weekday: number; // 0 = Monday
+  time: string;
+  power: number;
+  mode: number;
+}
+
+export interface UnitScheduleStatus {
+  running: boolean;
+  waiting: string;
+  season: "heating" | "non-heating" | null;
+  active: PointStatus | null;
+  next: PointStatus | null;
+  override: "external" | "app" | null;
+  override_s: number;
+}
+
+export interface UnitSchedule {
+  enabled: boolean;
+  programs: { heating: WeekProgram; "non-heating": WeekProgram };
+  status?: UnitScheduleStatus;
+}
+
+export interface ScheduleConfig {
+  season_source: "unit" | "manual" | "dates";
+  manual_season: "heating" | "non-heating";
+  heating_from: string; // MM-DD
+  heating_to: string;
+  units: UnitSchedule[];
 }

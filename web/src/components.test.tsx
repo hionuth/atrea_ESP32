@@ -8,6 +8,7 @@ import { Diagnostics } from "./components/Diagnostics";
 import { Login } from "./components/Login";
 import { describeJob, sourceChoice } from "./components/Controls";
 import { describeSource } from "./components/ScheduleCard";
+import { describePoint, describeStatus, SchedulePage } from "./components/SchedulePage";
 import { formatDrift, formatRemaining } from "./format";
 import { describeAudit, precheckImage, Settings } from "./components/Settings";
 import { Setup } from "./components/Setup";
@@ -76,7 +77,7 @@ describe("settings page", () => {
     expect(html).toContain("<h2>Certificate</h2>");
     expect(html).toContain("Allow control of the units");
     expect(html).toContain("<h2>Change log</h2>");
-    expect(html).toContain("comes in a later version");
+    expect(html).toContain(">This controller</button>");
     expect(html).toContain('href="#/diagnostics"');
   });
 });
@@ -165,6 +166,41 @@ describe("schedule (Mode B1)", () => {
     expect(formatDrift(-400)).toBe("7 min slow");
     expect(describeSource("temporary", null)).toContain("at its next step");
     expect(describeSource("manual", null)).toContain("Manual");
+  });
+});
+
+describe("schedule (Mode A)", () => {
+  it("describes what the controller applies now", () => {
+    const status = {
+      running: true,
+      waiting: "",
+      season: "heating" as const,
+      active: { weekday: 0, time: "06:30", power: 50, mode: 2 },
+      next: { weekday: 0, time: "08:00", power: 20, mode: 2 },
+      override: "app" as const,
+      override_s: 900,
+    };
+    expect(describePoint(status.active)).toBe("Monday 06:30: 50 %, Ventilation");
+    const text = describeStatus(status, true);
+    expect(text).toContain("Now Monday 06:30: 50 %");
+    expect(text).toContain("programme back in 15 min");
+    expect(text).toContain("next Monday 08:00: 20 %");
+    expect(describeStatus({ ...status, running: false, waiting: "the clock isn't synced yet" }, true)).toBe(
+      "Waiting: the clock isn't synced yet.",
+    );
+    expect(describeStatus(status, false)).toContain("runs its own programme");
+  });
+
+  it("shows the controller's programme on the unit page and hides the source switch", () => {
+    const unit = makeUnit({ controller_schedule: true });
+    const html = render(<UnitDetail unit={unit} me={{ username: "owner", role: "admin" }} />);
+    expect(html).toContain("This controller runs the unit");
+    expect(html).toContain('href="#/schedule"');
+    expect(html).not.toContain(">Manual</button>");
+    expect(html).toContain("Until the next switch point");
+    expect(render(<SchedulePage me={{ username: "owner", role: "admin" }} units={null} controllerMode />)).toContain(
+      "Loading",
+    );
   });
 });
 
