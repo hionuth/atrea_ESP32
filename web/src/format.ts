@@ -84,3 +84,21 @@ export function statusLabel(unit: Unit): string {
       return "Online";
   }
 }
+
+/** "in 23 min", "in 1 h 5 min". */
+export function formatRemaining(seconds: number): string {
+  const minutes = Math.max(1, Math.ceil(seconds / 60));
+  if (minutes < 60) return `in ${minutes} min`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m === 0 ? `in ${h} h` : `in ${h} h ${m} min`;
+}
+
+/** "3 min fast", "40 s slow". */
+export function formatDrift(seconds: number): string {
+  const abs = Math.abs(seconds);
+  const amount = abs >= 120 ? `${Math.round(abs / 60)} min` : `${abs} s`;
+  return `${amount} ${seconds > 0 ? "fast" : "slow"}`;
+}
+
+export const CLOCK_DRIFT_WARN_S = 120;

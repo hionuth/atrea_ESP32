@@ -5,8 +5,10 @@
 #include <array>
 #include <charconv>
 #include <cstring>
+#include <ctime>
 #include <optional>
 
+#include "atrea/model/clock_drift.hpp"
 #include "atrea/platform/auth_store.hpp"
 #include "atrea/platform/config_store.hpp"
 #include "atrea/platform/control_service.hpp"
@@ -45,12 +47,30 @@ constexpr uint32_t kWsFullRefreshS = 15;
 uint32_t nowS() { return static_cast<uint32_t>(esp_timer_get_time() / 1000000); }
 uint32_t nowMs() { return static_cast<uint32_t>(esp_timer_get_time() / 1000); }
 
+// Unit clock minus local time (M5), when both are known.
+std::optional<int32_t> clockDrift(const model::UnitState& s, uint32_t nowMs) {
+  const auto readAt = s.updatedAtMs.at(poll::index(poll::BatchId::kClock));
+  if (!readAt || !timeSynced()) {
+    return std::nullopt;
+  }
+  const std::time_t t = std::time(nullptr);
+  std::tm local{};
+  localtime_r(&t, &local);
+  const model::Clock now{
+      static_cast<uint16_t>(local.tm_year + 1900), static_cast<uint8_t>(local.tm_mon + 1),
+      static_cast<uint8_t>(local.tm_mday),         static_cast<uint8_t>(local.tm_hour),
+      static_cast<uint8_t>(local.tm_min),          static_cast<uint8_t>(local.tm_sec)};
+  return model::clockDriftS(s.clock, (nowMs - *readAt) / 1000U, now);
+}
+
 class PlatformData final : public webapi::DataSource {
  public:
   explicit PlatformData(const DeviceConfig& config) {
     for (std::size_t i = 0; i < kUnitCount; ++i) {
       names_.at(i) = config.units.at(i).name;
+      hosts_.at(i) = config.units.at(i).host;
     }
+    scheduleMode_ = config.scheduleMode;
   }
   [[nodiscard]] std::size_t unitCount() const override { return kUnitCount; }
   [[nodiscard]] webapi::UnitView unit(std::size_t index) const override {
@@ -60,8 +80,16 @@ class PlatformData final : public webapi::DataSource {
     v.name = names_.at(index).data();
     v.enabled = snap.enabled;
     v.controlEnabled = controlEnabled();
+    v.host = hosts_.at(index).data();
     v.state = snap.state;
     v.nowMs = nowMs();
+    for (std::size_t p = 0; p < v.overrideRemainingS.size(); ++p) {
+      const uint32_t until = snap.overrideUntilMs.at(p);
+      const auto left = static_cast<int32_t>(until - v.nowMs);
+      v.overrideRemainingS.at(p) =
+          until != 0 && left > 0 ? (static_cast<uint32_t>(left) + 999U) / 1000U : 0;
+    }
+    v.clockDriftS = clockDrift(snap.state, v.nowMs);
     return v;
   }
   [[nodiscard]] webapi::HealthView health() const override {
@@ -72,7 +100,8 @@ class PlatformData final : public webapi::DataSource {
             static_cast<uint32_t>(esp_get_free_heap_size()),
             static_cast<uint32_t>(esp_get_minimum_free_heap_size()),
             wifiRssi(),
-            timeSynced()};
+            timeSynced(),
+            scheduleMode_ == 1 ? "controller" : "unit"};
   }
   [[nodiscard]] uint32_t revisionSum() const {
     uint32_t sum = 0;
@@ -84,6 +113,8 @@ class PlatformData final : public webapi::DataSource {
 
  private:
   std::array<std::array<char, 32>, kUnitCount> names_{};
+  std::array<std::array<char, 64>, kUnitCount> hosts_{};
+  uint8_t scheduleMode_ = 0;
 };
 
 // Restarts in 3 s, after the current response has gone out.
@@ -115,6 +146,8 @@ class PlatformSettings final : public webapi::SettingsHandler {
     std::memcpy(s.timezone.data(), config.timezone.data(),
                 std::min(s.timezone.size(), config.timezone.size()) - 1);
     s.controlEnabled = config.controlEnabled;
+    s.scheduleMode = config.scheduleMode == 1 ? webapi::DeviceSettings::ScheduleMode::kController
+                                              : webapi::DeviceSettings::ScheduleMode::kUnit;
     return s;
   }
   bool saveSettings(const webapi::DeviceSettings& settings) override {
@@ -133,6 +166,8 @@ class PlatformSettings final : public webapi::SettingsHandler {
                settings.controlEnabled ? "ENABLED" : "switched off");
     }
     config.controlEnabled = settings.controlEnabled;
+    config.scheduleMode =
+        settings.scheduleMode == webapi::DeviceSettings::ScheduleMode::kController ? 1 : 0;
     if (saveConfig(config) != ESP_OK) {
       return false;
     }

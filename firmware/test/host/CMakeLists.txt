@@ -69,11 +69,13 @@ add_executable(core_tests
     app/health_test.cpp
     app/unit_monitor_test.cpp
     diag/log_ring_test.cpp
+    model/clock_drift_test.cpp
     model/unit_state_test.cpp
     modbus/codec_test.cpp
     poll/planner_test.cpp
     policy/audit_log_test.cpp
     policy/control_job_test.cpp
+    policy/override_tracker_test.cpp
     policy/write_policy_test.cpp
     rd5/alarms_test.cpp
     rd5/registers_test.cpp

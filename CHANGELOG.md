@@ -84,6 +84,17 @@ All notable changes are recorded here. The format follows
   - Tests: policy tests, job tests against a fake RD5, a randomized test that no request
     sequence writes outside the policy, and an end-to-end test against `rd5-sim`.
 - Firmware version 0.3.0.
+- **Schedule Mode B1 (M5):** the units run their own weekly programmes; the controller shows
+  and adjusts.
+  - Unit page → Schedule: per parameter, follows the schedule / temporary change (and when it
+    ends) / manual; a link to the unit's web interface, where the programme is edited.
+  - Timed changes: power or mode for 30 min to 4 h (`duration_min`, 1–720), then handed back to
+    the schedule by the controller (audited as "timer"); without a duration the unit ends the
+    change at its schedule's next step. Needs the setting on the schedule.
+  - Clock check: the unit's clock against the controller's synced local time, with a warning
+    above 2 minutes (the unit's clock drives its programme).
+  - Settings → Schedule: who runs the programmes; only the units for now (Mode A comes with M6).
+- Firmware version 0.4.0.
 
 ### Fixed
 
@@ -94,6 +105,9 @@ All notable changes are recorded here. The format follows
   can't run while the station is busy retrying. The scan now pauses the retries, waits for the
   station to settle, and logs a failure. The "Reconnect Atrea" form now starts from the saved
   network and unit addresses instead of empty fields.
+- `rd5-sim`: the simulated units' clock followed the computer's monotonic clock, which stops
+  during sleep, so it fell behind (6 h after a night). At real-time speed it now follows the wall
+  clock. Found by the new clock-drift check.
 - Restarts the firmware decides on (settings, setup) now close the Modbus connections first.
   Before, the units (like the simulator) kept the dead connection and refused the controller
   for minutes after the restart, because they accept only one Modbus TCP client.

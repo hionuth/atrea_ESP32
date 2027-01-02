@@ -46,14 +46,31 @@ std::optional<rd5::Mode> modeFromName(std::string_view name) {
   return std::nullopt;
 }
 
+// Optional "duration_min" of a power or mode change (M5). nullopt = invalid; 0 = not given.
+std::optional<uint16_t> durationOf(const cJSON* root) {
+  const cJSON* d = cJSON_GetObjectItemCaseSensitive(root, "duration_min");
+  if (d == nullptr) {
+    return uint16_t{0};
+  }
+  if (cJSON_IsNumber(d) == 0 || d->valuedouble < 1 || d->valuedouble > policy::kMaxOverrideMin ||
+      d->valuedouble != static_cast<double>(d->valueint)) {
+    return std::nullopt;
+  }
+  return static_cast<uint16_t>(d->valueint);
+}
+
 std::optional<policy::ControlRequest> parsePower(const cJSON* root) {
   const cJSON* v = cJSON_GetObjectItemCaseSensitive(root, "value");
   if (cJSON_IsNumber(v) == 0 || v->valuedouble < 0 || v->valuedouble > 65535 ||
       v->valuedouble != static_cast<double>(v->valueint)) {
     return std::nullopt;
   }
+  const auto duration = durationOf(root);
+  if (!duration) {
+    return std::nullopt;
+  }
   return policy::ControlRequest{policy::Action::kSetPower, static_cast<uint16_t>(v->valueint),
-                                policy::Parameter::kPower};
+                                policy::Parameter::kPower, *duration};
 }
 
 std::optional<policy::ControlRequest> parseMode(const cJSON* root) {
@@ -65,8 +82,12 @@ std::optional<policy::ControlRequest> parseMode(const cJSON* root) {
   if (!mode) {
     return std::nullopt;
   }
+  const auto duration = durationOf(root);
+  if (!duration) {
+    return std::nullopt;
+  }
   return policy::ControlRequest{policy::Action::kSetMode, static_cast<uint16_t>(*mode),
-                                policy::Parameter::kPower};
+                                policy::Parameter::kPower, *duration};
 }
 
 std::optional<policy::ControlRequest> parseSource(const cJSON* root) {
@@ -111,10 +132,10 @@ std::optional<policy::ControlRequest> parseRequest(std::string_view action, std:
 
 const char* expectedBody(std::string_view action) {
   if (action == "power") {
-    return R"(expected {"value": number})";
+    return R"(expected {"value": number, "duration_min"?: 1-720})";
   }
   if (action == "mode") {
-    return R"(expected {"value": mode name})";
+    return R"(expected {"value": mode name, "duration_min"?: 1-720})";
   }
   return R"(expected {"parameter": "power"|"mode", "source": "manual"|"schedule"})";
 }
@@ -211,6 +232,16 @@ void Api::submitControl(std::size_t unitIndex, const policy::ControlRequest& req
   if (v != policy::Verdict::kAllowed) {
     problem(res, statusFor(v), "Change refused", policy::toString(v));
     return;
+  }
+  if (request.durationMin > 0) {
+    // A timed change ends by handing back to the schedule: it needs the schedule in charge.
+    const auto param = request.action == policy::Action::kSetMode ? 1U : 0U;
+    if (view.state.control.sources.at(param) == rd5::ControlSource::kManual) {
+      problem(res, 409, "Change refused",
+              "a timed change needs the setting on the unit's schedule; switch it to Schedule "
+              "first, or leave the duration out");
+      return;
+    }
   }
   uint32_t jobId = 0;
   if (control_->submit(unitIndex, request, session.user.data(), jobId) ==

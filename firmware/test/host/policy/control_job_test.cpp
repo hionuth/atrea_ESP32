@@ -162,6 +162,39 @@ TEST(ControlJob, TheMonitorRunsJobsInPollSlots) {
   }
 }
 
+TEST(ControlJob, TheMonitorHandsATimedChangeBackToTheSchedule) {
+  FakeUnit unit;
+  unit.sources = {1, 1, 1, 1};  // on the weekly programme
+  uint32_t now = 1'000;
+  unit.now = &now;
+  app::UnitMonitor monitor(unit, kSlotMs);
+  monitor.setControlEnabled(true);
+  monitor.start(now);
+  for (int i = 0; i < 40; ++i) {
+    now += monitor.step(now);
+  }
+  ASSERT_TRUE(monitor.submit(1, {Action::kSetPower, 80, Parameter::kPower, 1}, "owner", now));
+  for (int i = 0; i < 20 && !monitor.job().finished(); ++i) {
+    now += monitor.step(now);
+  }
+  ASSERT_EQ(monitor.job().state, JobState::kSucceeded) << monitor.job().reason;
+  EXPECT_EQ(unit.sources[0], 2);  // Temporary
+  EXPECT_GT(monitor.overrideRemainingS(Parameter::kPower, now), 0U);
+
+  const uint32_t until = now + 61'000;
+  while (static_cast<int32_t>(until - now) > 0 || !monitor.job().finished()) {
+    now += monitor.step(now);
+  }
+  // The monitor started its own job: power back to the schedule.
+  EXPECT_GE(monitor.job().id, app::UnitMonitor::kOwnJobIds);
+  EXPECT_EQ(monitor.job().request.action, Action::kSetSource);
+  EXPECT_STREQ(monitor.job().user.data(), "timer");
+  EXPECT_EQ(monitor.job().state, JobState::kSucceeded) << monitor.job().reason;
+  EXPECT_EQ(unit.sources[0], 1);
+  EXPECT_EQ(unit.inEffect[0], 50);  // the scheduled value again
+  EXPECT_EQ(monitor.overrideRemainingS(Parameter::kPower, now), 0U);
+}
+
 // Property: whatever is asked, in whatever order and state, every write that reaches the unit
 // is on the allow-list, within the range for the unit's configuration, and respects the rate
 // limit and the daily budget (ADR-0006; M4 acceptance).

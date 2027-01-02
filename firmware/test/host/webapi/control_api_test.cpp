@@ -145,6 +145,42 @@ TEST_F(ControlApiTest, ParsesEveryAction) {
   EXPECT_EQ(call(Method::kGet, "/api/units/1/power", admin).status, 405);
 }
 
+TEST_F(ControlApiTest, TimedChangesNeedTheSchedule) {
+  const std::string admin = loginCookie();
+  // Manual: a timed change can't end by handing back to the schedule.
+  auto r = call(Method::kPost, "/api/units/1/power", admin, R"({"value":60,"duration_min":30})");
+  EXPECT_EQ(r.status, 409);
+  EXPECT_NE(r.body.find("needs the setting on the unit's schedule"), std::string::npos);
+  data.units[0].state.control.sources.fill(rd5::ControlSource::kSchedule);
+  r = call(Method::kPost, "/api/units/1/power", admin, R"({"value":60,"duration_min":30})");
+  EXPECT_EQ(r.status, 202) << r.body;
+  ASSERT_EQ(control.submitted.size(), 1U);
+  EXPECT_EQ(control.submitted[0].request.durationMin, 30);
+  for (const char* bad : {R"({"value":60,"duration_min":0})", R"({"value":60,"duration_min":721})",
+                          R"({"value":60,"duration_min":"1h"})"}) {
+    EXPECT_EQ(call(Method::kPost, "/api/units/1/power", admin, bad).status, 400) << bad;
+  }
+  EXPECT_EQ(call(Method::kPost, "/api/units/1/mode", admin, R"({"value":"off","duration_min":60})")
+                .status,
+            202);
+}
+
+TEST_F(ControlApiTest, UnitJsonShowsTimersClockDriftAndAddress) {
+  const std::string admin = loginCookie();
+  data.units[0].host = "192.0.2.10";
+  data.units[0].overrideRemainingS = {1790, 0};
+  data.units[0].clockDriftS = -300;
+  const auto body = call(Method::kGet, "/api/units/1", admin).body;
+  EXPECT_NE(body.find(R"("host":"192.0.2.10","overrides":{"power":1790,"mode":null},)"
+                      R"("clock_drift_s":-300)"),
+            std::string::npos)
+      << body;
+  EXPECT_NE(call(Method::kGet, "/api/units/2", admin).body.find(R"("clock_drift_s":null)"),
+            std::string::npos);
+  EXPECT_NE(call(Method::kGet, "/api/health", admin).body.find(R"("schedule_mode":"unit")"),
+            std::string::npos);
+}
+
 TEST_F(ControlApiTest, OneChangeAtATimePerUnit) {
   const std::string admin = loginCookie();
   control.busy = true;

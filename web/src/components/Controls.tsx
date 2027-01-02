@@ -8,6 +8,13 @@ import { formatMode } from "../format";
 import type { ControlSource, Job, Unit } from "../types";
 
 const POLL_MS = 2000;
+export const DURATIONS: readonly { minutes: number; label: string }[] = [
+  { minutes: 0, label: "Until the schedule's next step" },
+  { minutes: 30, label: "For 30 minutes" },
+  { minutes: 60, label: "For 1 hour" },
+  { minutes: 120, label: "For 2 hours" },
+  { minutes: 240, label: "For 4 hours" },
+];
 const LEVELS = ["Off", "Low (night)", "High (day)"];
 
 function message(err: unknown): string {
@@ -35,6 +42,8 @@ export function Controls({ unit }: { unit: Unit }) {
   const [error, setError] = useState<string | null>(null);
   const [power, setPower] = useState<number>(c?.power ?? 0);
   const [mode, setMode] = useState<string>(c?.mode ?? "");
+  const [powerDuration, setPowerDuration] = useState(0);
+  const [modeDuration, setModeDuration] = useState(0);
   const running = job?.state === "running";
 
   // Follow the job until it finishes.
@@ -107,11 +116,26 @@ export function Controls({ unit }: { unit: Unit }) {
                 }}
               />
             </label>
-            <button type="button" disabled={running} onClick={() => void send("power", () => api.setPower(unit.id, power))}>
+            {c?.sources.power !== "manual" && (
+              <DurationPicker value={powerDuration} onChange={setPowerDuration} disabled={running} />
+            )}
+            <button
+              type="button"
+              disabled={running}
+              onClick={() =>
+                void send("power", () =>
+                  api.setPower(unit.id, power, c?.sources.power === "manual" ? 0 : powerDuration),
+                )
+              }
+            >
               Set power
             </button>
           </>
         ) : (
+          <>
+          {c?.sources.power !== "manual" && (
+            <DurationPicker value={powerDuration} onChange={setPowerDuration} disabled={running} />
+          )}
           <div class="buttons">
             {LEVELS.slice(0, p.max + 1).map((label, level) => (
               <button
@@ -119,12 +143,17 @@ export function Controls({ unit }: { unit: Unit }) {
                 key={label}
                 disabled={running}
                 class={c?.power === level ? "selected" : ""}
-                onClick={() => void send("power", () => api.setPower(unit.id, level))}
+                onClick={() =>
+                  void send("power", () =>
+                    api.setPower(unit.id, level, c?.sources.power === "manual" ? 0 : powerDuration),
+                  )
+                }
               >
                 {label}
               </button>
             ))}
           </div>
+          </>
         )}
         {c && <SourceLine unit={unit} parameter="power" running={running} send={send} />}
       </div>
@@ -141,7 +170,16 @@ export function Controls({ unit }: { unit: Unit }) {
             ))}
           </select>
         </label>
-        <button type="button" disabled={running} onClick={() => void send("mode", () => api.setMode(unit.id, mode))}>
+        {c?.sources.mode !== "manual" && (
+          <DurationPicker value={modeDuration} onChange={setModeDuration} disabled={running} />
+        )}
+        <button
+          type="button"
+          disabled={running}
+          onClick={() =>
+            void send("mode", () => api.setMode(unit.id, mode, c?.sources.mode === "manual" ? 0 : modeDuration))
+          }
+        >
           Set mode
         </button>
         {c && <SourceLine unit={unit} parameter="mode" running={running} send={send} />}
@@ -190,6 +228,29 @@ export function Controls({ unit }: { unit: Unit }) {
         until you change it again.
       </p>
     </section>
+  );
+}
+
+function DurationPicker({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: number;
+  onChange: (minutes: number) => void;
+  disabled: boolean;
+}) {
+  return (
+    <label>
+      How long
+      <select value={value} disabled={disabled} onChange={(e) => onChange(Number(e.currentTarget.value))}>
+        {DURATIONS.map((d) => (
+          <option key={d.minutes} value={d.minutes}>
+            {d.label}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 

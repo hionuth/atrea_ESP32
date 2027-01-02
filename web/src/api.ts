@@ -99,6 +99,10 @@ export interface ControlReply {
   reason?: string;
 }
 
+function withDuration<T extends object>(body: T, durationMin: number): T & { duration_min?: number } {
+  return durationMin > 0 ? { ...body, duration_min: durationMin } : body;
+}
+
 export const api = {
   login: (username: string, password: string) =>
     request<Me>("POST", "/api/auth/login", { username, password }),
@@ -133,10 +137,11 @@ export const api = {
   eraseCrash: () => request<undefined>("DELETE", "/api/diag/coredump"),
   certificate: () => request<CertificateInfo>("GET", "/api/tls"),
   /** Control (M4). 202 gives a job to follow; 200 (job_id null) means nothing needed changing. */
-  setPower: (unitId: number, value: number) =>
-    request<ControlReply>("POST", `/api/units/${unitId}/power`, { value }),
-  setMode: (unitId: number, value: string) =>
-    request<ControlReply>("POST", `/api/units/${unitId}/mode`, { value }),
+  /** `durationMin` 0: until the schedule's next step (the unit's own rule). */
+  setPower: (unitId: number, value: number, durationMin = 0) =>
+    request<ControlReply>("POST", `/api/units/${unitId}/power`, withDuration({ value }, durationMin)),
+  setMode: (unitId: number, value: string, durationMin = 0) =>
+    request<ControlReply>("POST", `/api/units/${unitId}/mode`, withDuration({ value }, durationMin)),
   setSource: (unitId: number, parameter: "power" | "mode", source: "manual" | "schedule") =>
     request<ControlReply>("POST", `/api/units/${unitId}/control-source`, { parameter, source }),
   resetFilter: (unitId: number) => request<ControlReply>("POST", `/api/units/${unitId}/filter-reset`, {}),

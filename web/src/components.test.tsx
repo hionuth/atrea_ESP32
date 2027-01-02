@@ -7,11 +7,14 @@ import { Dashboard } from "./components/Dashboard";
 import { Diagnostics } from "./components/Diagnostics";
 import { Login } from "./components/Login";
 import { describeJob, sourceChoice } from "./components/Controls";
+import { describeSource } from "./components/ScheduleCard";
+import { formatDrift, formatRemaining } from "./format";
 import { describeAudit, precheckImage, Settings } from "./components/Settings";
 import { Setup } from "./components/Setup";
 import { UnitCard } from "./components/UnitCard";
 import { UnitDetail } from "./components/UnitDetail";
 import { makeUnit } from "./test-fixtures";
+import type { ControlSource } from "./types";
 
 describe("routing", () => {
   it("parses hash routes", () => {
@@ -73,6 +76,7 @@ describe("settings page", () => {
     expect(html).toContain("<h2>Certificate</h2>");
     expect(html).toContain("Allow control of the units");
     expect(html).toContain("<h2>Change log</h2>");
+    expect(html).toContain("comes in a later version");
     expect(html).toContain('href="#/diagnostics"');
   });
 });
@@ -117,6 +121,50 @@ describe("unit control", () => {
     expect(describeAudit({ ...entry, action: "control-source", parameter: "power", value: 1, previous: 0 })).toBe(
       "power source manual → schedule",
     );
+  });
+});
+
+const controlWith = (power: ControlSource, mode: ControlSource) => ({
+  sources: { power, mode, temperature: "schedule" as const, zone: "schedule" as const },
+  power: 35,
+  mode: "ventilation",
+  temperature: 24,
+  zone: "zone1",
+});
+
+describe("schedule (Mode B1)", () => {
+  it("shows what is in effect, timed changes and where to edit the programme", () => {
+    const unit = makeUnit({
+      control: controlWith("temporary", "schedule"),
+      overrides: { power: 1500, mode: null },
+    });
+    const html = render(<UnitDetail unit={unit} me={{ username: "guest", role: "viewer" }} />);
+    expect(html).toContain("<h2>Schedule</h2>");
+    expect(html).toContain("back to the schedule in 25 min");
+    expect(html).toContain("Follows the unit");
+    expect(html).toContain('href="http://192.0.2.10/"');
+    expect(html).not.toContain("clock is");  // 4 s drift: fine
+    const drifting = render(<UnitDetail unit={makeUnit({ clock_drift_s: -400 })} />);
+    expect(drifting).toContain("clock is 7 min slow");
+  });
+
+  it("offers durations only while the schedule is in charge", () => {
+    const admin = { username: "owner", role: "admin" as const };
+    expect(render(<UnitDetail unit={makeUnit()} me={admin} />)).toContain("For 1 hour");
+    const manual = makeUnit({
+      control: controlWith("manual", "manual"),
+    });
+    expect(render(<UnitDetail unit={manual} me={admin} />)).not.toContain("For 1 hour");
+  });
+
+  it("formats remaining time, drift and sources", () => {
+    expect(formatRemaining(59)).toBe("in 1 min");
+    expect(formatRemaining(3900)).toBe("in 1 h 5 min");
+    expect(formatRemaining(7200)).toBe("in 2 h");
+    expect(formatDrift(45)).toBe("45 s fast");
+    expect(formatDrift(-400)).toBe("7 min slow");
+    expect(describeSource("temporary", null)).toContain("at its next step");
+    expect(describeSource("manual", null)).toContain("Manual");
   });
 });
 

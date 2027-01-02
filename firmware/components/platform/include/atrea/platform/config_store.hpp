@@ -28,6 +28,7 @@ struct DeviceConfig {
   uint32_t pollSpacingMs = 5000;
   std::array<char, 48> timezone{};
   bool controlEnabled = false;  // "Allow control" (M4): off until the admin switches it on
+  uint8_t scheduleMode = 0;     // 0 the units run the schedule (Mode B), 1 this controller (M6)
 
   [[nodiscard]] bool provisioned() const { return wifiSsid[0] != '\0'; }
 };
