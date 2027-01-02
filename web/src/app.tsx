@@ -6,6 +6,7 @@ import { Dashboard } from "./components/Dashboard";
 import { Diagnostics } from "./components/Diagnostics";
 import { Header } from "./components/Header";
 import { Login } from "./components/Login";
+import { SchedulePage } from "./components/SchedulePage";
 import { Settings } from "./components/Settings";
 import { Setup } from "./components/Setup";
 import { UnitDetail } from "./components/UnitDetail";
@@ -17,11 +18,13 @@ export type Route =
   | { page: "dashboard" }
   | { page: "unit"; id: number }
   | { page: "settings" }
-  | { page: "diagnostics" };
+  | { page: "diagnostics" }
+  | { page: "schedule" };
 
 export function parseRoute(hash: string): Route {
   if (hash === "#/settings") return { page: "settings" };
   if (hash === "#/diagnostics") return { page: "diagnostics" };
+  if (hash === "#/schedule") return { page: "schedule" };
   const m = /^#\/unit\/(\d+)$/.exec(hash);
   return m ? { page: "unit", id: Number(m[1]) } : { page: "dashboard" };
 }
@@ -97,6 +100,8 @@ export function App() {
           <Settings me={me} onSignedOut={signedOut} />
         ) : route.page === "diagnostics" ? (
           <Diagnostics me={me} />
+        ) : route.page === "schedule" ? (
+          <SchedulePage me={me} units={units} controllerMode={health?.schedule_mode === "controller"} />
         ) : (
           <Dashboard units={units} />
         )}

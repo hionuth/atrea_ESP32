@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // Mode B1 (M5): the unit runs its own weekly programme; this shows what is in effect, timed
 // changes, the unit's clock, and where to edit the programme.
+import { useEffect, useState } from "preact/hooks";
+
+import { api } from "../api";
 import { CLOCK_DRIFT_WARN_S, formatDrift, formatRemaining } from "../format";
-import type { ControlSource, Unit } from "../types";
+import type { ControlSource, Unit, UnitScheduleStatus } from "../types";
+import { describeStatus } from "./SchedulePage";
 
 /** One line per parameter: "Follows the unit's schedule", "Temporary change, ends in 20 min", … */
 export function describeSource(source: ControlSource, remainingS: number | null): string {
@@ -18,7 +22,32 @@ export function describeSource(source: ControlSource, remainingS: number | null)
   }
 }
 
+/** Mode A: what the controller's programme applies to this unit now, refreshed every 30 s. */
+function ControllerSchedule({ unit }: { unit: Unit }) {
+  const [status, setStatus] = useState<UnitScheduleStatus | undefined>(undefined);
+  useEffect(() => {
+    const load = () =>
+      api.schedule().then(
+        (s) => setStatus(s.units[unit.id - 1]?.status),
+        () => undefined,
+      );
+    void load();
+    const timer = setInterval(load, 30_000);
+    return () => clearInterval(timer);
+  }, [unit.id]);
+  return (
+    <section class="card">
+      <h2>Schedule</h2>
+      <p>{status ? describeStatus(status, true) : "Loading…"}</p>
+      <p class="muted small">
+        This controller runs the unit's weekly programme. <a href="#/schedule">Edit the programmes →</a>
+      </p>
+    </section>
+  );
+}
+
 export function ScheduleCard({ unit }: { unit: Unit }) {
+  if (unit.controller_schedule) return <ControllerSchedule unit={unit} />;
   const c = unit.control;
   const drift = unit.clock_drift_s;
   const driftWarning = drift !== null && Math.abs(drift) > CLOCK_DRIFT_WARN_S;

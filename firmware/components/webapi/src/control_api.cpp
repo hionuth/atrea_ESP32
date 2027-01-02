@@ -163,6 +163,10 @@ void writeJob(JsonWriter& json, const policy::JobStatus& j) {
 
 bool Api::controlRoute(const Request& req, std::string_view path, const SessionInfo& session,
                        Response& res) {
+  if (path == "/api/schedule") {
+    scheduleRoute(req, session, res);
+    return true;
+  }
   if (path.substr(0, kJobsPrefix.size()) == kJobsPrefix) {
     if (req.method != Method::kGet) {
       problem(res, 405, "Method not allowed");
@@ -233,8 +237,15 @@ void Api::submitControl(std::size_t unitIndex, const policy::ControlRequest& req
     problem(res, statusFor(v), "Change refused", policy::toString(v));
     return;
   }
-  if (request.durationMin > 0) {
-    // A timed change ends by handing back to the schedule: it needs the schedule in charge.
+  if (view.controllerSchedule && request.action == policy::Action::kSetSource) {
+    problem(res, 409, "Change refused",
+            "this controller runs the unit's schedule; to hand it back to the unit's own "
+            "programme, change Settings -> Schedule");
+    return;
+  }
+  if (request.durationMin > 0 && !view.controllerSchedule) {
+    // Mode B: a timed change ends by handing back to the schedule, so it needs the schedule in
+    // charge. (In Mode A the units are on Manual and the controller re-applies its programme.)
     const auto param = request.action == policy::Action::kSetMode ? 1U : 0U;
     if (view.state.control.sources.at(param) == rd5::ControlSource::kManual) {
       problem(res, 409, "Change refused",

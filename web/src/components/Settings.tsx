@@ -227,7 +227,7 @@ function Units() {
         />
       </label>
       <p class="muted small">
-        Romania: EET-2EEST,M3.5.0/3,M10.5.0/4. Used for the clock and, later, the schedules.
+        Romania: EET-2EEST,M3.5.0/3,M10.5.0/4. Used for the clock and the schedules.
       </p>
       <label class="check">
         <input
@@ -782,22 +782,68 @@ function ChangeLog() {
 }
 
 function ScheduleMode() {
+  const [config, setConfig] = useState<DeviceConfig | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [restarting, setRestarting] = useState(false);
+  useEffect(() => {
+    api.config().then(setConfig, (err: unknown) => setError(message(err)));
+  }, []);
+  useEffect(() => {
+    if (!restarting) return undefined;
+    const timer = setTimeout(() => location.reload(), RESTART_RELOAD_MS);
+    return () => clearTimeout(timer);
+  }, [restarting]);
+
+  const choose = async (mode: "unit" | "controller") => {
+    if (!config || mode === config.schedule_mode) return;
+    const text =
+      mode === "controller"
+        ? "Let this controller run the weekly programmes? It sets the units' power and mode to Manual and switches them at the times in Schedule. The units' own programmes stay stored, unused."
+        : "Hand the schedule back to the units? Their own weekly programmes take over again.";
+    if (!confirm(text)) return;
+    setError(null);
+    try {
+      await api.saveSettings(config.units, config.timezone, config.control_enabled, mode);
+      setRestarting(true);
+    } catch (err) {
+      setError(message(err));
+    }
+  };
+
+  if (restarting) {
+    return (
+      <section class="card" role="status">
+        <h2>Schedule</h2>
+        <p>Saved. The controller restarts; this page reloads in a few seconds.</p>
+      </section>
+    );
+  }
+  const mode = config?.schedule_mode ?? "unit";
   return (
     <section class="card form">
       <h2>Schedule</h2>
       <p class="muted small">Who runs the weekly programmes for the heating and non-heating season.</p>
-      <label class="check">
-        <input type="radio" name="schedule-mode" checked readOnly />
-        The units (their own programmes, edited in the unit's web interface or on its panel)
-      </label>
-      <label class="check muted">
-        <input type="radio" name="schedule-mode" disabled />
-        This controller (programmes edited here) — comes in a later version
-      </label>
+      <div class="segmented" role="group" aria-label="Who runs the schedule">
+        <button type="button" aria-pressed={mode === "unit"} class={mode === "unit" ? "on" : ""} disabled={!config} onClick={() => void choose("unit")}>
+          The units
+        </button>
+        <button
+          type="button"
+          aria-pressed={mode === "controller"}
+          class={mode === "controller" ? "on" : ""}
+          disabled={!config || !config.control_enabled}
+          onClick={() => void choose("controller")}
+        >
+          This controller
+        </button>
+      </div>
       <p class="muted small">
-        With the units in charge, the unit page shows what's in effect and lets admins make temporary changes for a set
-        time.
+        {mode === "unit"
+          ? "The units run their own programmes, edited in their web interface or on their panel. The unit page shows what's in effect and offers timed changes."
+          : "This controller switches the units at the times in Schedule (edit them there). Changes made on a unit's panel last until the next switch point."}
+        {config && !config.control_enabled && " This controller can run the programmes once control of the units is allowed."}
       </p>
+      <Status error={error} ok={null} />
     </section>
   );
 }

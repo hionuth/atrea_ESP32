@@ -26,7 +26,13 @@ So Mode B splits in two:
   interface's schedule storage. **Not in the current plan**: it's in the backlog as spike S2,
   with an explicit go/no-go decision, to revisit after phase 3.
 
-## Mode A — ESP32 runs the schedule
+## Mode A — ESP32 runs the schedule — *implemented in M6*
+
+Implementation: `core/schedule/program` (model, season, evaluation, storage),
+`core/schedule/unit_scheduler` (run loop), `platform/schedule_service` (NVS, status, hand-back),
+`GET/PUT /api/schedule`, and the app's **Schedule** page. Differences from the sketch below:
+switch points carry power and mode only (no temperature: the controller never writes `H10710`
+yet); in JSON a switch point is `["HH:MM", power, mode number]`.
 
 ### Data model
 
@@ -58,6 +64,10 @@ SwitchPoint {
 - A switch point stays in force until the next one. If a day has none, the last switch point of
   the previous day carries over.
 - The UI offers "copy day to…", "copy unit to…", and "copy heating → non-heating".
+- Times are local wall-clock time (the time zone from Settings). Daylight saving needs no special
+  case: a switch point in the skipped spring hour applies when the clock jumps past it, and in the
+  repeated autumn hour nothing applies twice (a point only applies if it started later than the
+  one last applied).
 
 ### Season selection
 
@@ -69,11 +79,15 @@ SwitchPoint {
 
 ### Taking and giving back control
 
-- **Enabling Mode A** on a unit: after confirmation, the ESP32 writes `0` (Manual) to `H10700`
-  (power) and `H10701` (mode), plus `H10702` if the programme uses temperatures. The units' own
-  weekly programme is then dormant, but it isn't deleted.
-- **Leaving Mode A** (switching to B, or disabling a unit): the ESP32 writes `1` (Schedule) to
-  the same registers, which hands control back to the unit's stored programme.
+- **Enabling Mode A** (Settings → Schedule → This controller; needs "Allow control"): at the first
+  switch point it applies, the ESP32 writes `0` (Manual) to `H10700` (power) and `H10701` (mode)
+  where they aren't Manual. The units' own weekly programme is then dormant, but it isn't deleted.
+  If someone hands a unit back to its programme on the panel, that counts as an external change,
+  and control is taken again at the next switch point.
+- **Leaving Mode A** (switching to B, switching control off, or switching a unit's programme
+  off): the ESP32 writes `1` (Schedule) to the same registers, which hands control back to the
+  unit's stored programme. The pending hand-back is kept in NVS, so a restart can't lose it; a
+  failed attempt is retried after a minute.
 
 ### Run loop
 
@@ -86,8 +100,8 @@ Every minute, and on clock sync, config change or season change:
    wrote (someone changed them on the CP-Touch or the Atrea web page), the ESP32 marks an
    *external override*. It leaves it alone until the next switch point, matching how the RD5's
    own "Temporary" behaves.
-4. **Overrides from the ESP32 UI** ("boost 80 % for 30 min", "off until 18:00") have an expiry.
-   When it expires, the current switch point is applied again.
+4. **Overrides from the ESP32 UI** ("80 % for 30 min") last until the next switch point, or
+   until their duration ends; then the current switch point is applied again.
 
 ### Failure behaviour
 
@@ -95,7 +109,7 @@ Every minute, and on clock sync, config change or season change:
 |-----------|-----------|
 | ESP32 off or crashed | Units hold the last written values (they persist). No schedule changes until the ESP32 is back. On restart, the current switch point is applied again |
 | Clock not synced after boot | No schedule writes. Warning shown. Last values held |
-| Unit offline | Writes queued until the deadline, then dropped. Applied again on reconnect if still relevant |
+| Unit offline | The job fails at its deadline; the current switch point is tried again a minute later. A write the policy refuses (a mode the unit doesn't offer, control off, budget) waits for the next switch point instead of repeating |
 | Write budget exhausted | Schedule writes paused, alarm raised |
 
 > Trade-off: in Mode A the schedule depends on the ESP32 being up. The safe state is "keep the

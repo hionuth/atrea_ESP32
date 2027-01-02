@@ -95,6 +95,21 @@ All notable changes are recorded here. The format follows
     above 2 minutes (the unit's clock drives its programme).
   - Settings → Schedule: who runs the programmes; only the units for now (Mode A comes with M6).
 - Firmware version 0.4.0.
+- **Schedule Mode A (M6):** this controller can run the weekly programmes (Settings → Schedule →
+  This controller; needs "Allow control").
+  - Per unit, a heating-season and a non-heating-season week programme, up to 8 switch points a
+    day (power and mode); season from the unit, chosen, or by date. Schedule page with a week
+    editor, copy to weekdays / all days / the other season / the other unit, and each unit's
+    status (applied now, next, overrides). `GET/PUT /api/schedule`.
+  - The scheduler takes control (sources to Manual) and applies each switch point through the
+    usual control jobs and WritePolicy. Changes from the unit's panel last until the next switch
+    point; changes from the app too, or for the chosen duration. No writes without a synced
+    clock. Local wall time, so daylight-saving changes apply each point once.
+  - Leaving Mode A (or switching a unit's programme off) hands control back to the units' own
+    programmes; kept in NVS until done.
+  - Tests: model, season and storage tests; the scheduler driving real jobs on a fake RD5 with a
+    simulated clock, including both DST changes, a restart mid-day and a two-week run.
+- Firmware version 0.5.0.
 
 ### Fixed
 

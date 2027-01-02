@@ -16,6 +16,8 @@
 #include "atrea/policy/audit_log.hpp"
 #include "atrea/policy/control_job.hpp"
 #include "atrea/policy/override_tracker.hpp"
+#include "atrea/schedule/program.hpp"
+#include "atrea/schedule/unit_scheduler.hpp"
 #include "atrea/webapi/auth.hpp"
 #include "atrea/webapi/json.hpp"
 #include "atrea/webapi/setup.hpp"
@@ -53,6 +55,7 @@ struct UnitView {
   const char* host = "";        // the unit's address, for the link to its own web interface
   std::array<uint32_t, 2> overrideRemainingS{};  // timed changes of power, mode (M5); 0 = none
   std::optional<int32_t> clockDriftS;            // unit clock minus local time (M5)
+  bool controllerSchedule = false;               // Mode A runs this unit\'s programme (M6)
   model::UnitState state;
   uint32_t nowMs = 0;  // same clock as state.link.lastOkMs
 };
@@ -216,6 +219,23 @@ class ControlHandler {
   virtual std::size_t audit(policy::AuditEntry* out, std::size_t max) = 0;
 };
 
+/// Platform side of Mode A (M6): the stored programmes and each unit's scheduler status.
+class ScheduleHandler {
+ public:
+  ScheduleHandler() = default;
+  virtual ~ScheduleHandler() = default;
+  ScheduleHandler(const ScheduleHandler&) = delete;
+  ScheduleHandler& operator=(const ScheduleHandler&) = delete;
+  ScheduleHandler(ScheduleHandler&&) = delete;
+  ScheduleHandler& operator=(ScheduleHandler&&) = delete;
+
+  [[nodiscard]] virtual schedule::ScheduleConfig config() = 0;
+  /// Stores the programmes; the schedulers apply the current switch point again. A unit whose
+  /// programme is switched off in Mode A gets control handed back to its own schedule.
+  [[nodiscard]] virtual bool save(const schedule::ScheduleConfig& config) = 0;
+  [[nodiscard]] virtual schedule::UnitScheduler::Status status(std::size_t unit) = 0;
+};
+
 inline constexpr std::string_view kSessionCookie = "sid";
 inline constexpr std::string_view kCsrfHeaderValue = "atrea-ui";
 inline constexpr std::size_t kMaxBodySize = 8192;
@@ -247,6 +267,8 @@ class Api {
   void setTls(TlsHandler* handler) { tls_ = handler; }
   /// Enables the control routes (M4). Without a handler they answer 503.
   void setControl(ControlHandler* handler) { control_ = handler; }
+  /// Enables the schedule routes (M6). Without a handler they answer 503.
+  void setSchedule(ScheduleHandler* handler) { schedule_ = handler; }
 
   /// Leaves setup mode (the Wi-Fi fallback closes when the home network connects).
   void disableSetup() { setup_.store(nullptr); }
@@ -289,7 +311,8 @@ class Api {
   void exportConfig(Response& res);
   void importConfig(const Request& req, Response& res);
   void applySettings(const std::array<SetupUnit, kSetupUnitCount>& units, std::string_view timezone,
-                     Response& res, std::optional<bool> controlEnabled = std::nullopt);
+                     Response& res, std::optional<bool> controlEnabled = std::nullopt,
+                     std::optional<DeviceSettings::ScheduleMode> scheduleMode = std::nullopt);
   void diagRoutes(const Request& req, std::string_view path, Response& res);
   void tlsRoutes(const Request& req, std::string_view path, Response& res);
   bool controlRoute(const Request& req, std::string_view path, const SessionInfo& session,
@@ -298,6 +321,7 @@ class Api {
                      const SessionInfo& session, Response& res);
   void jobRoute(std::string_view path, Response& res);
   void auditRoute(Response& res);
+  void scheduleRoute(const Request& req, const SessionInfo& session, Response& res);
   /// Applies `change` to a copy of the accounts and keeps it only if it could be stored.
   template <typename Change>
   UserStore::Result commitUsers(Change change, Response& res);
@@ -313,6 +337,7 @@ class Api {
   DiagnosticsHandler* diagnostics_ = nullptr;
   TlsHandler* tls_ = nullptr;
   ControlHandler* control_ = nullptr;
+  ScheduleHandler* schedule_ = nullptr;
 };
 
 /// HTTP status line ("202 Accepted") for every status the API returns; nullptr for any other, so

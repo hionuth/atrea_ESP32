@@ -109,7 +109,9 @@ footer { padding: 1.5rem 1rem 2rem; }
   font: inherit; min-height: 44px; padding: 0 0.5rem; border-radius: 10px;
   border: 1px solid var(--line); background: var(--bg); color: var(--text);
 }
-.unit-fields { display: grid; grid-template-columns: 1fr 5.5rem; gap: 0.6rem; }
+.unit-fields { display: grid; grid-template-columns: minmax(0, 1fr) 5.5rem; gap: 0.6rem; }
+/* Inputs fill their grid cell: their default width (size="20") overflowed the narrow port column. */
+.unit-fields input { width: 100%; min-width: 0; box-sizing: border-box; }
 .steps { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.3rem; }
 .notice { margin: 0; padding: 0.75rem; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); }
 .confirm { text-align: center; }
@@ -149,3 +151,13 @@ button.selected { outline: 3px solid var(--ok); }
 .segmented button.on { background: var(--accent); color: #fff; }
 .segmented button:disabled { opacity: 1; }
 .segmented button:disabled:not(.on) { opacity: 0.6; }
+/* Schedule page */
+.day { border-top: 1px solid var(--line); padding-top: 0.6rem; display: grid; gap: 0.4rem; }
+.day h3 { font-size: 0.95rem; }
+.point { display: grid; grid-template-columns: 6.5rem 4.5rem 1fr auto; gap: 0.4rem; align-items: center; }
+.point input, .point select {
+  font: inherit; min-height: 44px; padding: 0 0.4rem; border-radius: 10px; min-width: 0;
+  border: 1px solid var(--line); background: var(--bg); color: var(--text);
+}
+button.secondary { background: var(--bg); color: var(--text); border: 1px solid var(--line); }
+.schedule-page .segmented { max-width: none; }

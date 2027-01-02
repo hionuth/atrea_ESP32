@@ -17,6 +17,8 @@ set(ATREA_CORE_SRCS
     "src/rd5/alarms.cpp"
     "src/rd5/registers.cpp"
     "src/rd5/temperature.cpp"
+    "src/schedule/program.cpp"
+    "src/schedule/unit_scheduler.cpp"
 )
 
 if(ESP_PLATFORM)
