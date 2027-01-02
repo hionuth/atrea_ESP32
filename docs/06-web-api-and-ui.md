@@ -44,8 +44,8 @@
 | GET | `/api/units` | viewer | Summary of both units |
 | GET | `/api/units/{id}` | viewer | Full `UnitState` |
 | GET | `/api/units/{id}/alarms` | viewer | Active alarms and warnings |
-| POST | `/api/units/{id}/power` | admin | `{value}` set power (M4); 202 with a job, 200 if already set |
-| POST | `/api/units/{id}/mode` | admin | `{value: mode name}` set mode (M4) |
+| POST | `/api/units/{id}/power` | admin | `{value, duration_min?}` set power (M4); 202 with a job, 200 if already set. `duration_min` (M5): hand back to the schedule after that long |
+| POST | `/api/units/{id}/mode` | admin | `{value: mode name, duration_min?}` set mode (M4, M5) |
 | POST | `/api/units/{id}/control-source` | admin | `{parameter: power\|mode, source: manual\|schedule}` |
 | POST | `/api/units/{id}/filter-reset` | admin | Write `C10007` |
 | POST | `/api/units/{id}/alarm-reset` | admin | Write `C10005` |
@@ -72,7 +72,8 @@
 - Control calls are checked against the latest unit state first (refusals come back at once with
   the reason) and return **202** with a `job_id`; the app follows it at `GET /api/jobs/{id}`. The
   firmware never blocks an HTTP request on Modbus I/O. Each unit's JSON has `controls`: whether
-  control is enabled, the power range for its fan control and the modes it offers.
+  control is enabled, the power range for its fan control and the modes it offers; and (M5)
+  `host`, `overrides` (seconds until timed changes end) and `clock_drift_s`.
 - Errors use `application/problem+json` (`type`, `title`, `detail`).
 - Request bodies are capped at 8 KB (OTA excepted). JSON is parsed with a bounded parser.
 - The API is versioned as a whole with the firmware. The routes that exist are described in

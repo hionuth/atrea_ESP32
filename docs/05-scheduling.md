@@ -104,18 +104,27 @@ Every minute, and on clock sync, config change or season change:
 
 ## Mode B — unit runs the schedule
 
-### B1: available from phase 3
+### B1: available from phase 3 — *implemented in M5*
 
-- The units keep `H10700/H10701 = 1` (Schedule). The ESP32 never writes `0` to them in this mode.
-- The UI shows, per parameter, whether it follows the schedule or a temporary change, and the
-  value in effect.
-- **Temporary override:** the ESP32 writes the value, then `2` to the source register. The
-  unit reverts by itself at its next programme interval. A timed override ("30 min") isn't
-  possible inside the unit, so the ESP32 would have to track the expiry and write `1` back.
-  That is supported, with a note that the unit ends it anyway at its next interval.
-- **Resume schedule:** write `1` to the source register.
+- The units keep `H10700/H10701 = 1` (Schedule). The ESP32 never switches a parameter to Manual
+  on its own in this mode; an admin can still choose **Manual** explicitly on the unit page (that
+  is the admin's decision, recorded in the audit log).
+- The UI shows, per parameter, whether it follows the schedule, runs a temporary change (and until
+  when) or is manual, and the value in effect (unit page → **Schedule**).
+- **Temporary change:** the ESP32 writes the value, then `2` to the source register. The unit
+  reverts by itself at its next programme interval.
+- **Timed change** ("for 1 hour", 1–720 min, `duration_min`): needs the parameter on the schedule
+  (refused while manual). The ESP32 keeps the end time (`policy::OverrideTracker`, in RAM) and,
+  when it passes while the parameter is still Temporary, writes `1` back (a job by user "timer",
+  audited). If the unit's schedule moved on first, or someone changed the parameter elsewhere,
+  the timer is dropped without writing. After a restart the timer is gone and the unit's own rule
+  (next interval) applies.
+- **Resume schedule:** write `1` to the source register (the **Schedule** button).
 - **Edit schedule:** the UI links to the unit's own web interface (`http://<unit-ip>/`) where
   the weekly programme is configured. Both seasons' programmes live there.
+- **Clock check:** the unit's clock decides when its programme switches. The unit page compares
+  it with the ESP32's synced local time (`model::clockDriftS`) and warns above 2 minutes. (It
+  found its first drifting clock on day one: the simulator's, which stopped while the Mac slept.)
 
 ### B2: edit the unit's schedule from the ESP32 (deferred — backlog spike S2)
 
@@ -147,7 +156,7 @@ integration path next to Modbus. If no-go, B1 stays as Mode B.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> B1 : default after phase 3 install
+    [*] --> B1 : default (schedule_mode = unit)
     B1 --> A : admin selects Mode A\n(write source=0 on enabled units)
     A --> B1 : admin selects Mode B\n(write source=1 on enabled units)
     B1 --> B2 : spike S2 = go,\nfeature enabled

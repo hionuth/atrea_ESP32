@@ -9,6 +9,7 @@
 #include "atrea/app/modbus_client.hpp"
 #include "atrea/model/unit_state.hpp"
 #include "atrea/policy/control_job.hpp"
+#include "atrea/policy/override_tracker.hpp"
 #include "atrea/poll/planner.hpp"
 
 namespace atrea::app {
@@ -35,6 +36,12 @@ class UnitMonitor {
     return job_.start(id, request, user, nowMs);
   }
   [[nodiscard]] const policy::JobStatus& job() const { return job_.status(); }
+  /// Seconds until a timed change of `parameter` is handed back to the schedule (0 = none).
+  [[nodiscard]] uint32_t overrideRemainingS(policy::Parameter parameter, uint32_t nowMs) const {
+    return overrides_.remainingS(parameter, nowMs);
+  }
+  /// Jobs the monitor starts itself (timed changes ending) use ids from here up.
+  static constexpr uint32_t kOwnJobIds = 0x8000'0000U;
   /// The admin's "Allow control" setting; checked before every write.
   void setControlEnabled(bool enabled) { controlEnabled_ = enabled; }
 
@@ -55,6 +62,8 @@ class UnitMonitor {
   bool waitingToRetry_ = false;
   bool needsReset_ = true;
   policy::ControlJob job_;
+  policy::OverrideTracker overrides_;
+  uint32_t nextOwnJobId_ = kOwnJobIds;
   policy::WriteBudget budget_;
   bool controlEnabled_ = false;
 };

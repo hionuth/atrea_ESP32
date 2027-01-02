@@ -111,6 +111,26 @@ void writeControls(JsonWriter& json, const UnitView& u) {
   json.endArray().endObject();
 }
 
+// Mode B1 (M5): the unit's address (its web interface edits the programme), timed changes and
+// how far its clock is off.
+void writeSchedule(JsonWriter& json, const UnitView& u) {
+  json.key("host").string(u.host).key("overrides").beginObject();
+  for (std::size_t i = 0; i < u.overrideRemainingS.size(); ++i) {
+    json.key(i == 0 ? "power" : "mode");
+    if (u.overrideRemainingS.at(i) > 0) {
+      json.number(u.overrideRemainingS.at(i));
+    } else {
+      json.null();
+    }
+  }
+  json.endObject().key("clock_drift_s");
+  if (u.clockDriftS) {
+    json.number(*u.clockDriftS);
+  } else {
+    json.null();
+  }
+}
+
 }  // namespace
 
 namespace detail {
@@ -288,6 +308,7 @@ void writeUnit(JsonWriter& json, const UnitView& u) {
   json.endObject();
 
   writeControls(json, u);
+  writeSchedule(json, u);
   json.key("alarms").beginArray();
   for (std::size_t i = 0; i < model::kAlarmSlots; ++i) {
     if (!s.alarms.test(i)) {
@@ -551,7 +572,7 @@ void Api::health(Response& res) const {
   json.key("firmware").string(h.firmwareVersion).key("idf").string(h.idfVersion);
   json.key("uptime_s").number(h.uptimeS).key("free_heap").number(h.freeHeap);
   json.key("min_free_heap").number(h.minFreeHeap).key("rssi").number(h.rssi);
-  json.key("time_synced").boolean(h.timeSynced);
+  json.key("time_synced").boolean(h.timeSynced).key("schedule_mode").string(h.scheduleMode);
   json.key("units").beginArray();
   for (std::size_t i = 0; i < data_->unitCount(); ++i) {
     const UnitView u = data_->unit(i);

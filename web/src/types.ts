@@ -47,6 +47,12 @@ export interface Unit {
   };
   /** What an admin may change now (M4); null until the unit's configuration is read. */
   controls: UnitControls | null;
+  /** The unit's address, for the link to its own web interface (where the programme is edited). */
+  host: string;
+  /** Seconds until a timed change is handed back to the schedule (M5); null = none. */
+  overrides: { power: number | null; mode: number | null };
+  /** Unit clock minus the controller's time, in seconds; null if unknown. */
+  clock_drift_s: number | null;
   alarms: Alarm[];
   clock: string | null;
 }
@@ -94,6 +100,7 @@ export interface Health {
   min_free_heap: number;
   rssi: number;
   time_synced: boolean;
+  schedule_mode: "unit" | "controller";
 }
 
 export interface WifiNetwork {
@@ -138,6 +145,7 @@ export interface DeviceConfig {
   units: { host: string; port: number }[];
   timezone: string;
   control_enabled: boolean;
+  schedule_mode: "unit" | "controller";
 }
 
 /** GET /api/diag (admin). */

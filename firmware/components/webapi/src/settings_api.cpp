@@ -391,7 +391,11 @@ void Api::configRoutes(const Request& req, Response& res) {
     json.endObject();
     writeUnits(json, current.units);
     json.key("timezone").string(current.timezone.data());
-    json.key("control_enabled").boolean(current.controlEnabled).endObject();
+    json.key("control_enabled").boolean(current.controlEnabled);
+    json.key("schedule_mode")
+        .string(current.scheduleMode == DeviceSettings::ScheduleMode::kController ? "controller"
+                                                                                  : "unit")
+        .endObject();
     finish(res, json);
     return;
   }
@@ -414,6 +418,10 @@ void Api::configRoutes(const Request& req, Response& res) {
   if (timezone && !timezone->empty()) {
     std::memcpy(tz.data(), timezone->data(), std::min(timezone->size(), tz.size() - 1));
   }
+  const cJSON* mode = cJSON_GetObjectItemCaseSensitive(root, "schedule_mode");
+  const bool modeGiven = mode != nullptr;
+  const bool modeIsUnit = cJSON_IsString(mode) != 0 && mode->valuestring != nullptr &&
+                          std::string_view(mode->valuestring) == "unit";
   const cJSON* control = cJSON_GetObjectItemCaseSensitive(root, "control_enabled");
   const bool controlValid = control == nullptr || cJSON_IsBool(control) != 0;
   const std::optional<bool> controlEnabled = control != nullptr && controlValid
@@ -428,6 +436,12 @@ void Api::configRoutes(const Request& req, Response& res) {
   }
   if (!controlValid) {
     problem(res, 400, "Invalid settings", "control_enabled must be true or false");
+    return;
+  }
+  if (modeGiven && !modeIsUnit) {
+    // Mode A (the controller runs the programme) arrives with M6.
+    problem(res, 400, "Invalid settings",
+            "schedule_mode: only \"unit\" (the units run their own schedule) is available yet");
     return;
   }
   applySettings(parsed.config.units, tz.data(), res, controlEnabled);

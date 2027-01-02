@@ -40,10 +40,17 @@ uint32_t UnitMonitor::step(uint32_t nowMs) {
     planner_.reset(nowMs);  // after a reconnect, re-read configuration first
     needsReset_ = false;
   }
+  if (!job_.wantsSlot()) {
+    // A timed change whose time is up: hand the parameter back to the unit's schedule (M5).
+    if (const auto resume = overrides_.due(state_, nowMs)) {
+      job_.start(nextOwnJobId_++, *resume, "timer", nowMs);
+    }
+  }
   if (job_.wantsSlot() && planner_.claimSlotForWrite(nowMs)) {
     const bool done = job_.step(*client_, state_, budget_, controlEnabled_, nowMs);
     ++revision_;  // the job reads control values into the state
     if (done) {
+      overrides_.onJobFinished(job_.status());
       planner_.expedite(poll::BatchId::kControl, nowMs);  // show the result everywhere soon
       if (job_.status().request.action == policy::Action::kResetAlarms ||
           job_.status().request.action == policy::Action::kResetFilter) {

@@ -15,6 +15,7 @@
 #include "atrea/model/unit_state.hpp"
 #include "atrea/policy/audit_log.hpp"
 #include "atrea/policy/control_job.hpp"
+#include "atrea/policy/override_tracker.hpp"
 #include "atrea/webapi/auth.hpp"
 #include "atrea/webapi/json.hpp"
 #include "atrea/webapi/setup.hpp"
@@ -49,6 +50,9 @@ struct UnitView {
   const char* name = "";
   bool enabled = false;
   bool controlEnabled = false;  // the admin's "Allow control" setting (M4)
+  const char* host = "";        // the unit's address, for the link to its own web interface
+  std::array<uint32_t, 2> overrideRemainingS{};  // timed changes of power, mode (M5); 0 = none
+  std::optional<int32_t> clockDriftS;            // unit clock minus local time (M5)
   model::UnitState state;
   uint32_t nowMs = 0;  // same clock as state.link.lastOkMs
 };
@@ -61,6 +65,7 @@ struct HealthView {
   uint32_t minFreeHeap = 0;
   int8_t rssi = 0;
   bool timeSynced = false;
+  const char* scheduleMode = "unit";  // who runs the weekly programme (M5): "unit" or "controller"
 };
 
 class DataSource {
@@ -110,6 +115,10 @@ struct DeviceSettings {
   std::array<SetupUnit, kSetupUnitCount> units{};
   std::array<char, 48> timezone{};  // POSIX TZ
   bool controlEnabled = false;      // "Allow control": writes to the units (M4), off by default
+  // Who runs the weekly programme (ADR-0005): the units (Mode B, default) or this controller
+  // (Mode A, M6).
+  enum class ScheduleMode : uint8_t { kUnit = 0, kController = 1 };
+  ScheduleMode scheduleMode = ScheduleMode::kUnit;
 };
 
 /// Platform side of the settings page (ESP32: NVS, restart). Called from the request task only.

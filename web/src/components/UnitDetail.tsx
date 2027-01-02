@@ -14,6 +14,7 @@ import {
 } from "../format";
 import type { Me, Unit } from "../types";
 import { Controls } from "./Controls";
+import { ScheduleCard } from "./ScheduleCard";
 
 function Row({ label, children }: { label: string; children: ComponentChildren }) {
   return (
@@ -87,6 +88,8 @@ export function UnitDetail({ unit, me }: { unit: Unit | undefined; me?: Me }) {
           <p class="muted">No data yet.</p>
         )}
       </section>
+
+      <ScheduleCard unit={unit} />
 
       {me?.role === "admin" && <Controls unit={unit} />}
 

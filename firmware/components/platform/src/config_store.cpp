@@ -76,6 +76,10 @@ DeviceConfig loadConfig() {
   if (nvs_get_u8(h, "control", &control) == ESP_OK) {
     c.controlEnabled = control == 1;
   }
+  uint8_t scheduleMode = 0;
+  if (nvs_get_u8(h, "sched_mode", &scheduleMode) == ESP_OK && scheduleMode <= 1) {
+    c.scheduleMode = scheduleMode;
+  }
   if (nvs_get_u32(h, "spacing_ms", &spacing) == ESP_OK && spacing >= 200) {
     c.pollSpacingMs = spacing;
   }
@@ -114,6 +118,9 @@ esp_err_t saveConfig(const DeviceConfig& c) {
   }
   if (err == ESP_OK) {
     err = nvs_set_u8(h, "control", c.controlEnabled ? 1 : 0);
+  }
+  if (err == ESP_OK) {
+    err = nvs_set_u8(h, "sched_mode", c.scheduleMode);
   }
   for (std::size_t i = 0; i < kUnitCount && err == ESP_OK; ++i) {
     unitKey(key, i, "name");

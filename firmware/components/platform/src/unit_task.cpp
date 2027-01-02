@@ -46,6 +46,7 @@ void run(void* arg) {
   uint32_t published = 0;
   bool wasOnline = false;
   uint32_t reportedJob = 0;
+  std::array<uint32_t, 2> publishedUntil{};
   auto reportedState = policy::JobState::kIdle;
   for (;;) {
     if (rt.stop.load()) {
@@ -65,6 +66,22 @@ void run(void* arg) {
       reportJob(rt.index, job);
       reportedJob = job.id;
       reportedState = job.state;
+    }
+    const uint32_t now = nowMs();
+    std::array<uint32_t, 2> until{};
+    for (std::size_t p = 0; p < until.size(); ++p) {
+      const uint32_t left = rt.monitor.overrideRemainingS(
+          p == 0 ? policy::Parameter::kPower : policy::Parameter::kMode, now);
+      until.at(p) = left > 0 ? now + left * 1000U : 0;
+    }
+    // Publish when a timer starts or stops (not on every tick: the end time doesn't move).
+    bool changed = false;
+    for (std::size_t p = 0; p < until.size(); ++p) {
+      changed = changed || ((until.at(p) == 0) != (publishedUntil.at(p) == 0));
+    }
+    if (changed) {
+      publishOverrides(rt.index, until);
+      publishedUntil = until;
     }
     const auto& state = rt.monitor.state();
     if (rt.monitor.revision() != published) {

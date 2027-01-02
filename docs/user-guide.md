@@ -8,6 +8,7 @@ DUPLEX ventilation units on your phone. This guide is for the people who live wi
 - [The light on the controller](#the-light-on-the-controller)
 - [First-time setup](#first-time-setup)
 - [Everyday use](#everyday-use)
+- [The schedule](#the-schedule)
 - [Changing the units](#changing-the-units)
 - [Trust the controller's certificate](#trust-the-controllers-certificate)
 - [Add the app to your home screen](#add-the-app-to-your-home-screen)
@@ -80,6 +81,18 @@ Open **https://atrea.local** (or the controller's IP address) and sign in.
 
 Any restart of the controller (settings change, update) signs everyone out; sign in again.
 
+## The schedule
+
+Each unit runs its own weekly programmes, one for the heating season and one for the non-heating
+season. The **Schedule** card on the unit page shows, for power and mode, whether the unit follows
+its programme, runs a temporary change (and when it ends), or is on manual.
+
+The programmes themselves are edited in the unit's own web interface (the card links to it) or on
+its control panel; the controller doesn't change them.
+
+The unit's clock decides when the programme switches. If it is more than 2 minutes off, the card
+says so: set the clock on the unit's control panel.
+
 ## Changing the units
 
 Admins can change the units from the unit page, once control is switched on.
@@ -95,9 +108,11 @@ On the unit page, the **Control** card offers:
   Off / Low / High on units with constant-pressure fan control. Units whose power is set by
   external inputs can't be changed here.
 - **Mode:** only the modes the unit's configuration offers.
-- **Schedule or manual:** while the unit runs its weekly schedule, a change lasts until the
-  schedule's next step (the unit shows it as *temporary*). **Take manual control** keeps your
-  value until you change it again; **Hand back to the unit's schedule** returns to the programme.
+- **Schedule | Manual:** with **Schedule** (the unit's weekly programme in charge), a change is
+  temporary: choose how long under **How long** — until the schedule's next step (the unit ends
+  it by itself), or for 30 minutes to 4 hours (the controller then hands it back to the
+  schedule). **Manual** keeps your value until you change it again. Tapping **Schedule** during a
+  temporary change ends it at once.
 - **Filters replaced** resets the filter-change interval; **Reset alarms** acknowledges the
   alarms the unit lets you reset.
 

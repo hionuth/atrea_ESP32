@@ -30,6 +30,11 @@ void publish(std::size_t unit, uint32_t revision, const model::UnitState& state)
   g_units.at(unit).state = state;
 }
 
+void publishOverrides(std::size_t unit, const std::array<uint32_t, 2>& untilMs) {
+  const Lock lock;
+  g_units.at(unit).overrideUntilMs = untilMs;
+}
+
 void markEnabled(std::size_t unit, bool enabled) {
   const Lock lock;
   g_units.at(unit).enabled = enabled;

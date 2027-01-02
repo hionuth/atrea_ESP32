@@ -153,11 +153,12 @@ Acceptance:
 - [ ] On the real units: a power change shows in the Atrea web UI and on the CP-Touch, and the
       read-back confirms it, in both Manual and Schedule source states.
 
-## M5 — Schedule Mode B1, release v1.2 (M)
+## M5 — Schedule Mode B1, release v1.2 (M) — *done on the simulator; real-unit check pending*
 
 Deliverables:
 
-- `schedule.mode` setting, with B as the default.
+- `schedule.mode` setting, with B as the default. **Done** (`schedule_mode`; only `unit` is
+  accepted until M6).
 - Mode B1: show control source and value in effect, temporary override with optional ESP32-tracked
   expiry, "resume schedule", link to the unit's web UI for editing
   ([05-scheduling.md](05-scheduling.md#b1-available-from-phase-3)).

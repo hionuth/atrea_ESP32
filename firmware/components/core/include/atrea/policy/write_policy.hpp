@@ -29,6 +29,8 @@ struct ControlRequest {
   Action action = Action::kSetPower;
   uint16_t value = 0;                       // power, mode or source value
   Parameter parameter = Parameter::kPower;  // kSetSource only
+  uint16_t durationMin = 0;  // power/mode on schedule: hand back after this long (0 = at the
+                             // schedule's next step, as the unit does by itself). Mode B1, M5.
 };
 
 enum class Verdict : uint8_t {

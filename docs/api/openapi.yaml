@@ -154,6 +154,7 @@ paths:
               required: [value]
               properties:
                 value: { type: integer, minimum: 0, maximum: 65535, description: "Percent, or level 0-2 (see Unit.controls.power)" }
+                duration_min: { $ref: "#/components/schemas/DurationMin" }
       responses:
         "200": { $ref: "#/components/responses/ControlAlreadySet" }
         "202": { $ref: "#/components/responses/ControlQueued" }
@@ -178,6 +179,7 @@ paths:
               required: [value]
               properties:
                 value: { type: string, description: "One of Unit.controls.modes" }
+                duration_min: { $ref: "#/components/schemas/DurationMin" }
       responses:
         "200": { $ref: "#/components/responses/ControlAlreadySet" }
         "202": { $ref: "#/components/responses/ControlQueued" }
@@ -444,6 +446,7 @@ paths:
                 units: { $ref: "#/components/schemas/UnitAddresses" }
                 timezone: { $ref: "#/components/schemas/Timezone" }
                 control_enabled: { type: boolean, description: Not given keeps the current value. }
+                schedule_mode: { type: string, enum: [unit], description: "controller (Mode A) comes with M6" }
       responses:
         "202":
           description: Stored; restarting.
@@ -928,7 +931,7 @@ components:
 
     DeviceSettings:
       type: object
-      required: [wifi, units, timezone, control_enabled]
+      required: [wifi, units, timezone, control_enabled, schedule_mode]
       properties:
         wifi:
           type: object
@@ -938,6 +941,7 @@ components:
         units: { $ref: "#/components/schemas/UnitAddresses" }
         timezone: { $ref: "#/components/schemas/Timezone" }
         control_enabled: { type: boolean, description: '"Allow control" (M4); off by default' }
+        schedule_mode: { type: string, enum: [unit, controller], description: "Only unit for now (controller: M6)" }
 
     ConfigExport:
       type: object
@@ -948,6 +952,15 @@ components:
         firmware: { type: string, description: Firmware that wrote the file (informational). }
         units: { $ref: "#/components/schemas/UnitAddresses" }
         timezone: { $ref: "#/components/schemas/Timezone" }
+
+    DurationMin:
+      type: integer
+      minimum: 1
+      maximum: 720
+      description: |
+        Mode B1 (M5): hand the setting back to the unit's schedule after this many minutes.
+        Without it the change lasts until the schedule's next step (the unit's own rule). Needs
+        the setting on the schedule (409 if it is manual). The timer is kept in RAM.
 
     Job:
       type: object
@@ -1032,7 +1045,7 @@ components:
     Unit:
       type: object
       required: [id, name, enabled, online, last_error, age_s, stale, control, sensors, season,
-                 airflow, outputs, config, controls, alarms, clock]
+                 airflow, outputs, config, controls, host, overrides, clock_drift_s, alarms, clock]
       properties:
         id: { type: integer, minimum: 1, maximum: 2 }
         name: { type: string }
@@ -1129,6 +1142,17 @@ components:
                     kind: { const: levels }
                     max: { type: integer, description: "Levels 0 (off) to max" }
             modes: { type: array, items: { type: string } }
+        host: { type: string, description: The unit's address, for a link to its own web interface. }
+        overrides:
+          type: object
+          description: Seconds until a timed change is handed back to the schedule (M5).
+          required: [power, mode]
+          properties:
+            power: { type: [integer, "null"] }
+            mode: { type: [integer, "null"] }
+        clock_drift_s:
+          type: [integer, "null"]
+          description: Unit clock minus the controller's local time; null until both are known.
         alarms:
           type: array
           items:
@@ -1145,7 +1169,7 @@ components:
 
     Health:
       type: object
-      required: [firmware, idf, uptime_s, free_heap, min_free_heap, rssi, time_synced, units]
+      required: [firmware, idf, uptime_s, free_heap, min_free_heap, rssi, time_synced, schedule_mode, units]
       properties:
         firmware: { type: string }
         idf: { type: string }
@@ -1154,6 +1178,7 @@ components:
         min_free_heap: { type: integer }
         rssi: { type: integer, description: Wi-Fi signal, dBm. }
         time_synced: { type: boolean }
+        schedule_mode: { type: string, enum: [unit, controller], description: Who runs the weekly programme (ADR-0005). }
         units:
           type: array
           items:

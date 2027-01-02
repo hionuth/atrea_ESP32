@@ -41,6 +41,7 @@ export function Settings({ me, onSignedOut }: { me: Me; onSignedOut: () => void 
         <>
           <Units />
           <Users me={me} onSignedOut={onSignedOut} />
+          <ScheduleMode />
           <ChangeLog />
           <Firmware />
           <Certificate />
@@ -776,6 +777,27 @@ function ChangeLog() {
           ))}
         </ul>
       )}
+    </section>
+  );
+}
+
+function ScheduleMode() {
+  return (
+    <section class="card form">
+      <h2>Schedule</h2>
+      <p class="muted small">Who runs the weekly programmes for the heating and non-heating season.</p>
+      <label class="check">
+        <input type="radio" name="schedule-mode" checked readOnly />
+        The units (their own programmes, edited in the unit's web interface or on its panel)
+      </label>
+      <label class="check muted">
+        <input type="radio" name="schedule-mode" disabled />
+        This controller (programmes edited here) — comes in a later version
+      </label>
+      <p class="muted small">
+        With the units in charge, the unit page shows what's in effect and lets admins make temporary changes for a set
+        time.
+      </p>
     </section>
   );
 }

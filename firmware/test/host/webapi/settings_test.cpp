@@ -190,9 +190,10 @@ TEST_F(SettingsTest, AdminReadsAndChangesUnitAddresses) {
   const std::string admin = loginCookie();
   std::snprintf(settings.units[0].host.data(), settings.units[0].host.size(), "%s",  // NOLINT
                 "192.0.2.10");
-  EXPECT_EQ(call(Method::kGet, "/api/config", admin).body,
-            R"({"wifi":{"ssid":"HomeWiFi"},"units":[{"host":"192.0.2.10","port":502},)"
-            R"({"host":"","port":502}],"timezone":"EET-2","control_enabled":false})");
+  EXPECT_EQ(
+      call(Method::kGet, "/api/config", admin).body,
+      R"({"wifi":{"ssid":"HomeWiFi"},"units":[{"host":"192.0.2.10","port":502},)"
+      R"({"host":"","port":502}],"timezone":"EET-2","control_enabled":false,"schedule_mode":"unit"})");
 
   const auto saved = call(Method::kPut, "/api/config", admin,
                           R"({"units":[{"host":"192.0.2.20","port":5020},{"host":"unit2.lan"}]})");
@@ -252,6 +253,19 @@ TEST_F(SettingsTest, ControlIsSwitchedOnExplicitlyAndNeverByAnImport) {
                 .status,
             202);
   EXPECT_FALSE(settings.controlEnabled);  // an import never switches control on
+}
+
+TEST_F(SettingsTest, OnlyTheUnitsCanRunTheScheduleForNow) {
+  const std::string admin = loginCookie();
+  constexpr const char* kUnits = R"("units":[{"host":"192.0.2.10"},{"host":""}])";
+  EXPECT_EQ(call(Method::kPut, "/api/config", admin,
+                 std::string("{") + kUnits + R"(,"schedule_mode":"unit"})")
+                .status,
+            202);
+  const auto a = call(Method::kPut, "/api/config", admin,
+                      std::string("{") + kUnits + R"(,"schedule_mode":"controller"})");
+  EXPECT_EQ(a.status, 400);  // Mode A comes with M6
+  EXPECT_NE(a.body.find("only"), std::string::npos);
 }
 
 TEST_F(SettingsTest, ExportsAndImportsTheConfiguration) {

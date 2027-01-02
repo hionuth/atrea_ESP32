@@ -76,6 +76,11 @@ class SimClock:
         return time.monotonic()
 
     def wall(self) -> datetime:
+        if self._scale == 1.0:
+            # Real time: follow the computer's clock. The monotonic clock stops while the
+            # computer sleeps, which made the simulated units' clocks fall behind (found by the
+            # controller's clock-drift check, M5).
+            return datetime.now()
         elapsed = (time.monotonic() - self._start_mono) * self._scale
         return self._start_wall + timedelta(seconds=elapsed)
 
